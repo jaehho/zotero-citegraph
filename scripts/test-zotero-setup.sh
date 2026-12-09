@@ -64,7 +64,13 @@ user_pref("extensions.startupScanScopes", 15);
 user_pref("extensions.zotero.dataDir", "$DATA");
 user_pref("extensions.zotero.useDataDir", true);
 user_pref("extensions.zotero.citegraph.selftest", false);
+user_pref("extensions.zoteroOpenOfficeIntegration.skipInstallation", true);
 EOF
+# skipInstallation: Zotero otherwise runs unopkg at startup, and when the Cite
+# pane opens, until the profile has installed its current LibreOffice add-in,
+# and unopkg writes into the user's real LibreOffice profile
+# (~/.config/libreoffice), which neither -profile nor -datadir isolates
+# (jaehho/zotero#21).
 
 # 5) install the working-tree XPI into the test profile only
 make -C "$ROOT" xpi >/dev/null
