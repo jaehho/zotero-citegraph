@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.10 — 2026-12-10
+
+- Export CSV, in the graph's top bar, saves a row for each paper the graph was built from (the collection with its subcollections, or the selected items): its title, authors, year and DOI, how many of those papers it cites and how many cite it, and its total citations in OpenAlex, which Fetch OpenAlex brings (#15). The file is UTF-8 with a byte order mark, so Excel opens it with accents intact.
+- A mutual citation counts for both papers: in the item pane's References and Cited by, in a paper's size in the graph, and after Fetch OpenAlex, which used to make such a pair one-way again.
+- Fetch OpenAlex keeps the last results it saved when OpenAlex doesn't answer, and says so, instead of replacing them with nothing.
+
 ## 0.1.9 — 2026-11-21
 
 - The graph lays papers out by what they share, not by what they cite: papers that cite the same works, or are cited by the same papers, sit together. Most papers in a field cite the same few hubs, which pulled every paper into one ball. Groups of related papers get a color and a label from words their titles share (Color → group, the new default), and citation links stay faint until you hover or click a paper.
