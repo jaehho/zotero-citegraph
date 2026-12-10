@@ -44,8 +44,8 @@ async function startup({ id, version, rootURI }, reason) {
   }
 }
 
-function shutdown() {
-  Citegraph?.shutdown();
+function shutdown(data, reason) {
+  Citegraph?.shutdown(reason);
   Citegraph = null;
   try {
     resProto?.setSubstitution("citegraph", null);

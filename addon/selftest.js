@@ -607,10 +607,16 @@ var CitegraphSelfTest = (function () {
     // returns false rather than throwing, so the menus and pane are checked
     // as well as the observer, which startup registers last.
     let addon = null;
+    let graphTab = null;
+    const tabs = Zotero.getMainWindows()[0].Zotero_Tabs;
     try {
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
       addon = await AddonManager.getAddonByID(ui.id);
+      const collection = findByKey("28EET5UR") || findByName(/chiappe/i);
+      await ui.openGraph({ kind: "collection", collection, title: collection.name });
+      graphTab = [...ui.browsers.keys()][0];
       await addon.disable();
+      ok("disabling closes the graph tabs", !!graphTab && !tabs._tabs.some((t) => t.id === graphTab), `tab ${graphTab}`);
       await addon.enable();
       // enable() resolves before Zotero's listener has loaded the locales
       // and called startup (plugins.js onEnabling), so wait for it.
@@ -629,6 +635,8 @@ var CitegraphSelfTest = (function () {
       // Zotero keeps a disabled flag through the next XPI install, so a
       // profile left disabled would time out every later make check.
       if (addon && !addon.isActive) await addon.enable().catch(() => {});
+      // A tab left open here would come back at the next launch.
+      if (graphTab && tabs._tabs.some((t) => t.id === graphTab)) tabs.close(graphTab);
     }
 
     const pass = checks.every((c) => c.pass);
