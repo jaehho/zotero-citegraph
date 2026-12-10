@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.11 — 2026-12-11
+
+- The graph, the item pane and Export CSV show an edit to the library at once, instead of up to five minutes later (#18). Reading and annotating a PDF don't make the graph rebuild.
+- Turning the plugin off and on again in Tools → Plugins works without restarting Zotero (#22). Turning it off, or an update, closes its graph tabs, whose buttons would otherwise do nothing (#23).
+- A graph tab open when Zotero quits no longer stops the next launch from bringing back the tabs after it, such as open PDFs (#26). Graph tabs themselves still don't come back after a restart.
+- An update installed after switching the plugin on in the same Zotero session replaces the running version instead of starting beside it (#24). This works from the next update on, since Zotero runs the outgoing version's startup code for it.
+
 ## 0.1.10 — 2026-12-10
 
 - Export CSV, in the graph's top bar, saves a row for each paper the graph was built from (the collection with its subcollections, or the selected items): its title, authors, year and DOI, how many of those papers it cites and how many cite it, and its total citations in OpenAlex, which Fetch OpenAlex brings (#15). The file is UTF-8 with a byte order mark, so Excel opens it with accents intact.
