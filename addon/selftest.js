@@ -164,8 +164,10 @@ var CitegraphSelfTest = (function () {
       } catch (e) {}
       await sleep(600); // pane render + Fluent pass
       const win1 = Zotero.getMainWindows()[0];
-      const secEl = win1.document.querySelector("item-pane-custom-section");
-      ok("ego pane in DOM", !!secEl);
+      // Other plugins add custom sections too (Scite's comes first in the
+      // test profile), so find this plugin's by its pane ID (#25).
+      const secEl = [...win1.document.querySelectorAll("item-pane-custom-section")].find((el) => el.paneID === ui.paneID);
+      ok("ego pane in DOM", !!secEl, ui.paneID);
       if (secEl) {
         const cs = secEl._section;
         const titleEl = cs?.querySelector(".title");
@@ -330,18 +332,22 @@ var CitegraphSelfTest = (function () {
         ok("citegraphUserWalk", false, "missing");
       }
 
-      // -- Export CSV: the button through the action to the file --------------
-      // The save dialog is the one step left out: pickCsvPath answers with a
-      // path of the test's own.
+      // -- Export CSV: the button through the save dialog to the file --------
+      // A stand-in for the system file picker answers Zotero's FilePicker
+      // (#19): each export takes the next answer from picker.answers.
       if (browser && content) {
         const csvPath = "/tmp/citegraph-export.csv";
         await IOUtils.remove(csvPath, { ignoreAbsent: true });
-        ui.pickCsvPath = async () => csvPath;
-        const exportCsv = async () => {
-          await IOUtils.remove(csvPath, { ignoreAbsent: true });
+        const picker = mockFilePicker();
+        const exportCsv = async (answer = "ok") => {
+          // Replace is the dialog's answer when the file is already there.
+          const older = answer === "replace" ? "an older export" : null;
+          if (older) await IOUtils.writeUTF8(csvPath, older);
+          else await IOUtils.remove(csvPath, { ignoreAbsent: true });
+          picker.answers.push({ answer, path: csvPath });
           content.document.getElementById("export").click();
           let text = null;
-          for (let i = 0; i < 50 && text == null; i++) {
+          for (let i = 0; i < 50 && (text == null || text === older); i++) {
             await sleep(100);
             // readUTF8 drops the byte order mark, which is part of what is checked.
             text = (await IOUtils.exists(csvPath))
@@ -363,6 +369,31 @@ var CitegraphSelfTest = (function () {
           await sleep(100);
           const said = content.document.getElementById("status").textContent;
           ok("export CSV status", said.startsWith(`Saved ${held.length} papers to citegraph-export.csv`), said);
+          const shown = picker.shown[0];
+          const asked = shown && { mode: shown.mode, title: shown.title, filters: shown.filters, name: shown.defaultString };
+          // The system dialog refuses a window with no widget behind it, which
+          // a stand-in would not notice, so it must be the main window's.
+          const mainWindow = shown?.browsingContext === Zotero.getMainWindows()[0].browsingContext;
+          ok(
+            "export CSV asks where to save, as CSV, under the collection's name",
+            mainWindow &&
+              JSON.stringify(asked) ===
+                JSON.stringify({ mode: Ci.nsIFilePicker.modeSave, title: "Export Citation Counts", filters: [["CSV", "*.csv"]], name: `${collection.name}.csv` }),
+            `${JSON.stringify(asked)}, main window ${mainWindow}`,
+          );
+          const replaced = await exportCsv("replace");
+          ok("export CSV writes over a file when the dialog says Replace", replaced === text, `${replaced == null ? "no file" : replaced.length + " chars"}`);
+          await IOUtils.remove(csvPath);
+          picker.answers.push({ answer: "cancel" });
+          content.document.getElementById("export").click();
+          for (let i = 0; i < 50 && picker.answers.length; i++) await sleep(100);
+          await sleep(200);
+          const cancelled = content.document.getElementById("status").textContent;
+          ok("export CSV cancelled writes nothing", cancelled === "Export cancelled" && !(await IOUtils.exists(csvPath)), cancelled);
+          picker.answers.push({ answer: "cancel" });
+          await ui.pickCsvPath(browser.ownerGlobal, 'a/b\\c:d*e?f"g<h>i|j.csv');
+          const cleaned = picker.shown.at(-1)?.defaultString;
+          ok("export CSV's default name has no characters a file name can't hold", cleaned === "a-b-c-d-e-f-g-h-i-j.csv", cleaned);
 
           // A title edited after the graph was built shows in the next
           // export without Rebuild (#18); saving an annotation keeps the
@@ -441,7 +472,7 @@ var CitegraphSelfTest = (function () {
             await paper.saveTx();
           }
         } finally {
-          delete ui.pickCsvPath;
+          picker.restore();
         }
       }
 
@@ -726,6 +757,65 @@ var CitegraphSelfTest = (function () {
     } catch (e) {
       return false;
     }
+  }
+
+  /**
+   * Stand in for the system file picker, as Mozilla's MockFilePicker does
+   * through MockRegistrar (neither ships with Zotero): register a factory
+   * for its contract ID until restore() maps it back to the original.
+   * Each open() takes { answer: "ok" | "replace" | "cancel", path } from
+   * answers and records what it was asked in shown.
+   */
+  function mockFilePicker() {
+    const contract = "@mozilla.org/filepicker;1";
+    const registrar = Components.manager.QueryInterface(Ci.nsIComponentRegistrar);
+    const originalCID = registrar.contractIDToCID(contract);
+    const cid = Services.uuid.generateUUID();
+    const answers = [];
+    const shown = [];
+    const results = { ok: Ci.nsIFilePicker.returnOK, replace: Ci.nsIFilePicker.returnReplace, cancel: Ci.nsIFilePicker.returnCancel };
+    const factory = {
+      createInstance(iid) {
+        const asked = { filters: [] };
+        let file = null;
+        const fp = {
+          init(browsingContext, title, mode) {
+            Object.assign(asked, { browsingContext, title, mode });
+          },
+          appendFilter(title, filter) {
+            asked.filters.push([title, filter]);
+          },
+          appendFilters() {},
+          set defaultString(name) {
+            asked.defaultString = name;
+          },
+          get defaultString() {
+            return asked.defaultString;
+          },
+          get file() {
+            return file;
+          },
+          open(done) {
+            shown.push(asked);
+            const next = answers.shift() || { answer: "cancel" };
+            if (next.path) file = Zotero.File.pathToFile(next.path);
+            Promise.resolve().then(() => (typeof done === "function" ? done(results[next.answer]) : done.done(results[next.answer])));
+          },
+          QueryInterface: ChromeUtils.generateQI(["nsIFilePicker"]),
+        };
+        return fp.QueryInterface(iid);
+      },
+      QueryInterface: ChromeUtils.generateQI(["nsIFactory"]),
+    };
+    registrar.registerFactory(cid, "citegraph live test file picker", contract, factory);
+    return {
+      answers,
+      shown,
+      restore() {
+        registrar.unregisterFactory(cid, factory);
+        registrar.registerFactory(originalCID, "", contract, null);
+      },
+    };
   }
 
   return { run, wanted, REPORT };
