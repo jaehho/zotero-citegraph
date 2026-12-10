@@ -19,6 +19,7 @@ var CitegraphUI = class CitegraphUI {
     this.scanner = new ScanWorker("resource://" + this.resRoot + "/scan-worker.js");
     this.pdfLinks = new PdfLinkCache();
     this.tabHooksInstalled = new WeakSet();
+    this.unwrapTabState = new Map(); // a window's Zotero_Tabs -> undo its getState filter
     this.notifierID = null;
   }
 
@@ -87,6 +88,8 @@ var CitegraphUI = class CitegraphUI {
         } catch (e) {}
       }
     }
+    for (const unwrap of this.unwrapTabState.values()) unwrap();
+    this.unwrapTabState.clear();
     if (this.notifierID) Zotero.Notifier.unregisterObserver(this.notifierID);
     this.unregisterMenus();
     if (this.paneID && Zotero.ItemPaneManager?.unregisterSection) {
@@ -106,7 +109,14 @@ var CitegraphUI = class CitegraphUI {
     this.ensureFTL(win);
   }
 
-  detach() {}
+  /**
+   * Forget a closing window, so this instance doesn't keep it alive. Its
+   * getState stays filtered: Zotero saves the last window's tabs as that
+   * window closes (ZoteroPane.destroy).
+   */
+  detach(win) {
+    this.unwrapTabState.delete(win?.Zotero_Tabs);
+  }
 
   // -- menus ---------------------------------------------------------------
   // MenuManager only. A DOM backup duplicates the entry ("Show Citation Graph"
@@ -347,6 +357,20 @@ var CitegraphUI = class CitegraphUI {
     tabs.tabHooks.restoreState.citegraph = async () => ({ itemID: null });
     tabs.tabHooks.getTitle.citegraph = async (tab) =>
       String(tab?.data?.title || "Citation Graph");
+
+    // Graph tabs stay out of the saved session: Zotero restores tabs before
+    // this plugin starts, so the restoreState hook above is not there yet,
+    // and the default one makes restoreState throw and drop every tab saved
+    // after the graph (#26). The session is also saved while Zotero runs, so
+    // closing graph tabs at quit would not keep them out after a crash.
+    const getState = tabs.getState;
+    const withoutGraphs = function () {
+      return getState.call(this).filter((tab) => tab.type !== "citegraph");
+    };
+    tabs.getState = withoutGraphs;
+    this.unwrapTabState.set(tabs, () => {
+      if (tabs.getState === withoutGraphs) tabs.getState = getState;
+    });
   }
 
   async openFromContext(ctx) {

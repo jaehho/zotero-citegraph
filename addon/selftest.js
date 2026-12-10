@@ -250,6 +250,14 @@ var CitegraphSelfTest = (function () {
       });
       await sleep(800);
       ok("tab opened", ui.browsers.size === 1, `browsers ${ui.browsers.size}`);
+      // What Zotero.Session saves: a graph tab in it breaks the next launch's
+      // tab restore (#26).
+      const saved = Zotero.getZoteroPanes()[0].getState().tabs.map((t) => t.type);
+      ok(
+        "the saved session leaves the graph tab out",
+        win.Zotero_Tabs._tabs.some((t) => t.type === "citegraph") && !saved.includes("citegraph"),
+        `saved tabs: ${saved.join(", ")}`,
+      );
       const browser = [...ui.browsers.values()][0];
       ok("browser mounted", !!browser?.parentNode);
 
