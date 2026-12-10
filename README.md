@@ -48,9 +48,12 @@ scripts/test-zotero-setup.sh  # clone library into ~/.local/share/citegraph-test
 ```
 
 Live tests never touch your profile or installed plugin. They run a second
-Zotero on `~/.local/share/citegraph-test/` (hardlinked PDFs, private sqlite)
-headless, so nothing shows on your screen. Re-run `scripts/test-zotero-setup.sh` after
-big library changes so the copy sees them.
+Zotero on `~/.local/share/citegraph-test/` (hardlinked PDFs, private sqlite
+and other files) headless, so nothing shows on your screen. A PDF there is
+the same file as in your library: never rotate or delete its pages, or use
+Import Annotations, in the test Zotero. Re-run `scripts/test-zotero-setup.sh`
+after big library changes so the copy sees new items (`--fresh` recopies
+everything).
 
 Dev loop (official method): quit Zotero → `make dev` once → `make run`.
 After edits: quit → `make run`. Release path is still `make xpi` + Install
