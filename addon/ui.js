@@ -19,7 +19,7 @@ var CitegraphUI = class CitegraphUI {
     this.scanner = new ScanWorker("resource://" + this.resRoot + "/scan-worker.js");
     this.pdfLinks = new PdfLinkCache();
     this.tabHooksInstalled = new WeakSet();
-    this.unwrapTabState = []; // undo each window's getState filter at shutdown
+    this.unwrapTabState = new Map(); // a window's Zotero_Tabs -> undo its getState filter
     this.notifierID = null;
   }
 
@@ -88,7 +88,8 @@ var CitegraphUI = class CitegraphUI {
         } catch (e) {}
       }
     }
-    for (const unwrap of this.unwrapTabState.splice(0)) unwrap();
+    for (const unwrap of this.unwrapTabState.values()) unwrap();
+    this.unwrapTabState.clear();
     if (this.notifierID) Zotero.Notifier.unregisterObserver(this.notifierID);
     this.unregisterMenus();
     if (this.paneID && Zotero.ItemPaneManager?.unregisterSection) {
@@ -108,7 +109,14 @@ var CitegraphUI = class CitegraphUI {
     this.ensureFTL(win);
   }
 
-  detach() {}
+  /**
+   * Forget a closing window, so this instance doesn't keep it alive. Its
+   * getState stays filtered: Zotero saves the last window's tabs as that
+   * window closes (ZoteroPane.destroy).
+   */
+  detach(win) {
+    this.unwrapTabState.delete(win?.Zotero_Tabs);
+  }
 
   // -- menus ---------------------------------------------------------------
   // MenuManager only. A DOM backup duplicates the entry ("Show Citation Graph"
@@ -360,7 +368,7 @@ var CitegraphUI = class CitegraphUI {
       return getState.call(this).filter((tab) => tab.type !== "citegraph");
     };
     tabs.getState = withoutGraphs;
-    this.unwrapTabState.push(() => {
+    this.unwrapTabState.set(tabs, () => {
       if (tabs.getState === withoutGraphs) tabs.getState = getState;
     });
   }
