@@ -4,6 +4,8 @@
 "use strict";
 
 var CitegraphExport = (function () {
+  const Edges = typeof CitegraphEdges !== "undefined" ? CitegraphEdges : require("./edges.js");
+
   const HEADER = [
     "Title",
     "Authors",
@@ -14,31 +16,9 @@ var CitegraphExport = (function () {
     "Cited by (OpenAlex)",
   ];
 
-  /**
-   * How many library papers each library paper cites, and how many cite it.
-   * A mutual edge stands for a citation each way, so it counts for both papers.
-   * Ghosts (cited works not in the library) count for neither.
-   * @returns {Map<string, {refs: number, citers: number}>} held id -> counts
-   */
-  function citationCounts(graph) {
-    const counts = new Map(
-      graph.nodes.filter((n) => !n.ghost).map((n) => [n.id, { refs: 0, citers: 0 }]),
-    );
-    const cite = (from, to) => {
-      if (!counts.has(from) || !counts.has(to)) return;
-      counts.get(from).refs++;
-      counts.get(to).citers++;
-    };
-    for (const e of graph.edges) {
-      cite(e.from, e.to);
-      if (e.mutual) cite(e.to, e.from);
-    }
-    return counts;
-  }
-
   /** The header, then a row per library paper, in the graph's order. */
   function rows(graph) {
-    const counts = citationCounts(graph);
+    const cites = Edges.heldCitations(graph);
     const papers = graph.nodes.filter((n) => !n.ghost);
     return [
       HEADER,
@@ -47,8 +27,8 @@ var CitegraphExport = (function () {
         (n.creators || []).filter(Boolean).join("; "),
         n.year,
         n.doi,
-        counts.get(n.id).refs,
-        counts.get(n.id).citers,
+        cites.get(n.id).refs.length,
+        cites.get(n.id).citers.length,
         n.citedByOpenAlex,
       ]),
     ];
@@ -69,7 +49,7 @@ var CitegraphExport = (function () {
     return "\ufeff" + rows(graph).map((r) => r.map(field).join(",") + "\r\n").join("");
   }
 
-  return { HEADER, citationCounts, rows, csv };
+  return { HEADER, rows, csv };
 })();
 
 if (typeof module !== "undefined" && module.exports) {

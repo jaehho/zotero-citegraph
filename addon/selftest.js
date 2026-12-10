@@ -124,7 +124,11 @@ var CitegraphSelfTest = (function () {
       }
 
       // -- item-pane ego -----------------------------------------------------
-      const item = Zotero.Items.get(held[0]?.itemID) || collection.getChildItems()[0];
+      // A mutual edge's `to` paper cites its `from` paper too, which only the
+      // `from` end's References would show if the pane read edges one way.
+      const mutualTo = graph.nodes.find((n) => n.id === graph.edges.find((e) => e.mutual)?.to);
+      ok("ego item in a mutual pair", !!mutualTo, mutualTo?.title);
+      const item = Zotero.Items.get(mutualTo?.itemID ?? held[0]?.itemID) || collection.getChildItems()[0];
       ok("ego item", !!item, item?.getField?.("title"));
       if (item) {
         const body = {
@@ -138,8 +142,11 @@ var CitegraphSelfTest = (function () {
         const eg = await ui.graphForItem(item);
         ok("ego graph", eg.nodes.length >= 1, `nodes ${eg.nodes.length}`);
         const heldIDs = new Set(eg.nodes.filter((n) => !n.ghost).map((n) => n.id));
-        const refs = eg.edges.filter((e) => e.from === item.key && heldIDs.has(e.to)).length;
-        const citedBy = eg.edges.filter((e) => e.to === item.key && heldIDs.has(e.from)).length;
+        // A mutual edge is a citation each way.
+        const cites = (from, to) =>
+          eg.edges.filter((e) => heldIDs.has(e.from) && heldIDs.has(e.to) && ((e.from === from && e.to === to) || (e.mutual && e.from === to && e.to === from))).length;
+        const refs = [...heldIDs].reduce((sum, id) => sum + cites(item.key, id), 0);
+        const citedBy = [...heldIDs].reduce((sum, id) => sum + cites(id, item.key), 0);
         ok(
           "ego summary counts held items only",
           summary === `${refs} ← → ${citedBy}`,

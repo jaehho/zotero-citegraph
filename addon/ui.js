@@ -229,12 +229,14 @@ class CitegraphUI {
     // Count and show held items only. Ghosts (cited DOIs not in the library)
     // have no chip, so counting them made "115" sit over a handful of chips.
     const held = new Map(graph.nodes.filter((n) => !n.ghost).map((n) => [n.id, n]));
-    const outgoing = graph.edges.filter((e) => e.from === item.key && held.has(e.to));
-    const incoming = graph.edges.filter((e) => e.to === item.key && held.has(e.from));
+    const { refs: outgoing, citers: incoming } = CitegraphEdges.heldCitations(graph).get(item.key) || {
+      refs: [],
+      citers: [],
+    };
     setSectionSummary?.(`${outgoing.length} ← → ${incoming.length}`);
 
     const doc = body.ownerDocument;
-    const row = (label, list, dir) => {
+    const row = (label, list) => {
       const wrap = doc.createElement("div");
       wrap.style.cssText = "margin:4px 0";
       const h = doc.createElement("div");
@@ -249,8 +251,8 @@ class CitegraphUI {
         none.style.opacity = "0.5";
         chips.appendChild(none);
       }
-      for (const e of list) {
-        const other = held.get(dir === "out" ? e.to : e.from);
+      for (const id of list) {
+        const other = held.get(id);
         const chip = doc.createElement("button");
         chip.textContent = other.year ? `${shortAuthor(other)} ${other.year}` : shortAuthor(other);
         chip.title = other.title;
@@ -272,8 +274,8 @@ class CitegraphUI {
     // Index-standard terminology (Scopus / Semantic Scholar tabs, OpenAlex
     // "Referenced works" / "Cited by"): outgoing = References, incoming =
     // Cited by.
-    body.appendChild(row("References", outgoing, "out"));
-    body.appendChild(row("Cited by", incoming, "in"));
+    body.appendChild(row("References", outgoing));
+    body.appendChild(row("Cited by", incoming));
   }
 
   // -- graph tab -----------------------------------------------------------

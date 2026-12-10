@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const E = require("../addon/edges.js");
 const X = require("../addon/export.js");
 
 function graph() {
@@ -19,12 +20,12 @@ function graph() {
   };
 }
 
-test("citationCounts: a mutual edge counts both ways, a ghost never", () => {
-  const c = X.citationCounts(graph());
+test("heldCitations: a mutual edge lists each paper under the other's both, a ghost nowhere", () => {
+  const c = E.heldCitations(graph());
   assert.deepEqual(Object.fromEntries(c), {
-    A: { refs: 1, citers: 2 },
-    B: { refs: 1, citers: 0 },
-    C: { refs: 1, citers: 1 },
+    A: { refs: ["C"], citers: ["B", "C"] },
+    B: { refs: ["A"], citers: [] },
+    C: { refs: ["A"], citers: ["A"] },
   });
 });
 

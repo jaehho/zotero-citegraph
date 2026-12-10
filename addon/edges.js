@@ -463,7 +463,7 @@ var CitegraphEdges = (function () {
     };
 
     for (const e of resolved) {
-      ensure(e.from);
+      ensure(e.from).citedHere += e.mutual ? 1 : 0;
       ensure(e.to).citedHere++;
     }
     if (!includeGhosts) {
@@ -481,6 +481,29 @@ var CitegraphEdges = (function () {
       stats,
       meta: { items: items.length, raw: raw.length, merged: merged.length },
     };
+  }
+
+  /**
+   * Which library papers each library paper cites, and which cite it. A
+   * mutual edge stands for a citation each way, so each paper of the pair is
+   * in both of the other's lists. Ghosts (cited works not in the library) are
+   * in no list.
+   * @returns {Map<string, {refs: string[], citers: string[]}>} held id -> ids
+   */
+  function heldCitations(graph) {
+    const out = new Map(
+      graph.nodes.filter((n) => !n.ghost).map((n) => [n.id, { refs: [], citers: [] }]),
+    );
+    const cite = (from, to) => {
+      if (!out.has(from) || !out.has(to)) return;
+      out.get(from).refs.push(to);
+      out.get(to).citers.push(from);
+    };
+    for (const e of graph.edges) {
+      cite(e.from, e.to);
+      if (e.mutual) cite(e.to, e.from);
+    }
+    return out;
   }
 
   /**
@@ -542,6 +565,7 @@ var CitegraphEdges = (function () {
     merge,
     resolveConflicts,
     buildGraph,
+    heldCitations,
     primaryCollection,
     assignHues,
     STRATEGY_RANK,
