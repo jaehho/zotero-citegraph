@@ -11,6 +11,13 @@ function log(msg) {
 }
 
 async function startup({ id, version, rootURI }, reason) {
+  // An update of a plugin enabled after Zotero started calls no shutdown and
+  // keeps this scope, so the last instance may still be running (#24).
+  // Zotero runs the previous version's bootstrap.js then, so this helps
+  // from the release after the one that adds it.
+  Citegraph?.shutdown();
+  Citegraph = null;
+
   // Serve content over resource://citegraph/ (same as Zotero's own reader pages).
   // chrome:// via registerChrome also works, but the returned handle must be
   // retained or the package silently unregisters.
