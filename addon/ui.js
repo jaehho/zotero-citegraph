@@ -73,19 +73,18 @@ var CitegraphUI = class CitegraphUI {
     }
   }
 
-  /**
-   * reason is the bootstrap one. Graph tabs close when the plugin is
-   * disabled or updated, since their buttons talk to this instance (#23),
-   * but stay when Zotero quits, so session restore brings them back.
-   */
-  shutdown(reason) {
-    if (reason !== APP_SHUTDOWN) {
-      for (const win of Zotero.getMainWindows()) {
-        for (const tabID of [...this.browsers.keys()]) {
-          try {
-            win.Zotero_Tabs.close(tabID);
-          } catch (e) {}
-        }
+  shutdown() {
+    // A graph tab's buttons talk to this instance, so after a disable or an
+    // update they would do nothing (#23). When Zotero quits it has closed
+    // its windows, and saved the session, before this runs.
+    for (const win of Zotero.getMainWindows()) {
+      const tabs = win.Zotero_Tabs;
+      // One close() call, since each call adds an entry to Reopen Closed Tab.
+      const here = [...this.browsers.keys()].filter((id) => tabs._tabs.some((t) => t.id === id));
+      if (here.length) {
+        try {
+          tabs.close(here);
+        } catch (e) {}
       }
     }
     if (this.notifierID) Zotero.Notifier.unregisterObserver(this.notifierID);
