@@ -572,20 +572,32 @@ var CitegraphSelfTest = (function () {
     // Last, since it replaces this plugin instance: Zotero keeps the
     // plugin's scope across disable and enable, so the second startup loads
     // ui.js into it again and must get a working instance.
+    // A registration Zotero refuses (an ID a leftover instance still holds)
+    // returns false rather than throwing, so the menus and pane are checked
+    // as well as the observer, which startup registers last.
+    let addon = null;
     try {
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-      const addon = await AddonManager.getAddonByID(ui.id);
+      addon = await AddonManager.getAddonByID(ui.id);
       await addon.disable();
       await addon.enable();
-      await sleep(500);
-      const fresh = typeof Citegraph !== "undefined" ? Citegraph : null;
+      // enable() resolves before Zotero's listener has loaded the locales
+      // and called startup (plugins.js onEnabling), so wait for it.
+      const current = () => (typeof Citegraph !== "undefined" ? Citegraph : null);
+      for (let i = 0; i < 50 && !(current() && current() !== ui && current().notifierID); i++) await sleep(100);
+      const fresh = current();
+      const menus = fresh?.menuIDs.filter(Boolean).length;
       ok(
         "disable and enable start a new instance",
-        !!fresh && fresh !== ui && !!fresh.notifierID,
-        `active ${addon.isActive}, new instance ${!!fresh && fresh !== ui}, observer ${fresh?.notifierID ?? "none"}`,
+        !!fresh && fresh !== ui && menus === 2 && !!fresh.paneID && !!fresh.notifierID,
+        `active ${addon.isActive}, new instance ${!!fresh && fresh !== ui}, menus ${menus}, pane ${fresh?.paneID ?? "none"}, observer ${fresh?.notifierID ?? "none"}`,
       );
     } catch (e) {
       ok("disable and enable start a new instance", false, String(e && e.message));
+    } finally {
+      // Zotero keeps a disabled flag through the next XPI install, so a
+      // profile left disabled would time out every later make check.
+      if (addon && !addon.isActive) await addon.enable().catch(() => {});
     }
 
     const pass = checks.every((c) => c.pass);
