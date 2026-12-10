@@ -371,11 +371,15 @@ var CitegraphSelfTest = (function () {
           ok("export CSV status", said.startsWith(`Saved ${held.length} papers to citegraph-export.csv`), said);
           const shown = picker.shown[0];
           const asked = shown && { mode: shown.mode, title: shown.title, filters: shown.filters, name: shown.defaultString };
+          // The system dialog refuses a window with no widget behind it, which
+          // a stand-in would not notice, so it must be the main window's.
+          const mainWindow = shown?.browsingContext === Zotero.getMainWindows()[0].browsingContext;
           ok(
             "export CSV asks where to save, as CSV, under the collection's name",
-            JSON.stringify(asked) ===
-              JSON.stringify({ mode: Ci.nsIFilePicker.modeSave, title: "Export Citation Counts", filters: [["CSV", "*.csv"]], name: `${collection.name}.csv` }),
-            JSON.stringify(asked),
+            mainWindow &&
+              JSON.stringify(asked) ===
+                JSON.stringify({ mode: Ci.nsIFilePicker.modeSave, title: "Export Citation Counts", filters: [["CSV", "*.csv"]], name: `${collection.name}.csv` }),
+            `${JSON.stringify(asked)}, main window ${mainWindow}`,
           );
           const replaced = await exportCsv("replace");
           ok("export CSV writes over a file when the dialog says Replace", replaced === text, `${replaced == null ? "no file" : replaced.length + " chars"}`);
@@ -776,7 +780,7 @@ var CitegraphSelfTest = (function () {
         let file = null;
         const fp = {
           init(browsingContext, title, mode) {
-            Object.assign(asked, { title, mode });
+            Object.assign(asked, { browsingContext, title, mode });
           },
           appendFilter(title, filter) {
             asked.filters.push([title, filter]);
