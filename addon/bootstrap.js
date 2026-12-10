@@ -10,12 +10,26 @@ function log(msg) {
   Zotero.debug(`Citation Graph: ${msg}`);
 }
 
+/**
+ * Load one of the plugin's scripts into this scope, past the script cache,
+ * as Zotero loads bootstrap.js. The update path of #24 skips Zotero's cache
+ * flush, so a cached copy would run the previous version's code.
+ */
+function loadScript(url) {
+  Services.scriptloader.loadSubScriptWithOptions(url, { ignoreCache: true });
+}
+
 async function startup({ id, version, rootURI }, reason) {
-  // An update of a plugin enabled after Zotero started calls no shutdown and
-  // keeps this scope, so the last instance may still be running (#24).
-  // Zotero runs the previous version's bootstrap.js then, so this helps
-  // from the release after the one that adds it.
-  Citegraph?.shutdown();
+  // When the plugin was disabled as Zotero started and enabled later, an
+  // update calls no shutdown and keeps this scope, so the last instance may
+  // still be running (#24). Zotero runs the previous version's bootstrap.js
+  // then, so this, like loadScript below, helps from the release after the
+  // one that adds it.
+  try {
+    Citegraph?.shutdown();
+  } catch (e) {
+    log("shutting down the previous instance: " + e);
+  }
   Citegraph = null;
 
   // Serve content over resource://citegraph/ (same as Zotero's own reader pages).
@@ -26,11 +40,11 @@ async function startup({ id, version, rootURI }, reason) {
     .QueryInterface(Ci.nsIResProtocolHandler);
   resProto.setSubstitution("citegraph", Services.io.newURI(rootURI));
 
-  Services.scriptloader.loadSubScript(rootURI + "edges.js");
-  Services.scriptloader.loadSubScript(rootURI + "pdfscan.js");
-  Services.scriptloader.loadSubScript(rootURI + "openalex.js");
-  Services.scriptloader.loadSubScript(rootURI + "export.js");
-  Services.scriptloader.loadSubScript(rootURI + "ui.js");
+  loadScript(rootURI + "edges.js");
+  loadScript(rootURI + "pdfscan.js");
+  loadScript(rootURI + "openalex.js");
+  loadScript(rootURI + "export.js");
+  loadScript(rootURI + "ui.js");
 
   Citegraph = new CitegraphUI({ rootURI, id, version, resRoot: "citegraph" });
   await Citegraph.startup(reason);
@@ -41,7 +55,7 @@ async function startup({ id, version, rootURI }, reason) {
     const path = "/tmp/citegraph-armed";
     if (await IOUtils.exists(path)) {
       await IOUtils.remove(path);
-      Services.scriptloader.loadSubScript(rootURI + "selftest.js");
+      loadScript(rootURI + "selftest.js");
       setTimeout(() => {
         void CitegraphSelfTest.run(Citegraph).catch((e) => log("selftest: " + e));
       }, 1500);
