@@ -218,6 +218,12 @@ var CitegraphSelfTest = (function () {
           m2 >= 6,
           `got ${m2}, edges ${g2.edges.length}`,
         );
+        // merge() rebuilds edges one-way; the offline mutual pairs must come
+        // out of the OpenAlex merge mutual still.
+        const pair = (e) => [e.from, e.to].sort().join("|");
+        const mutualAfter = new Set(g2.edges.filter((e) => e.mutual).map(pair));
+        const lost = graph.edges.filter((e) => e.mutual && !mutualAfter.has(pair(e))).length;
+        ok("offline mutual pairs stay mutual after OpenAlex", lost === 0, `${lost} of ${graph.edges.filter((e) => e.mutual).length} lost`);
         ok(
           "no reverse into 2025/2026",
           !hasFalsePair(g2) && !olderCitesMuchNewer(g2),
@@ -342,7 +348,7 @@ var CitegraphSelfTest = (function () {
               : null;
           }
           const g = await ui.buildGraph({ kind: "collection", collection });
-          const held = g.nodes.filter((n) => !n.ghost);
+          const held = g.papers;
           ok("export CSV writes the graph's papers", text === CitegraphExport.csv(g), `${held.length} papers, ${text == null ? "no file" : text.length + " chars"}`);
           ok(
             "export CSV has OpenAlex counts",

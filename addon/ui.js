@@ -416,18 +416,12 @@ class CitegraphUI {
   /** Fold cached OpenAlex edges and citation counts in and recount honesty stats. */
   mergeCachedOpenAlex(key, graph) {
     const oa = this.loadOpenAlexCache(key);
-    for (const n of graph.nodes) {
-      if (!n.ghost && Number.isInteger(oa?.citedBy?.[n.id])) n.citedByOpenAlex = oa.citedBy[n.id];
+    // Counts are kept by DOI, so a paper whose DOI changed shows none.
+    for (const n of graph.papers) {
+      if (n.doi && Number.isInteger(oa?.citedBy?.[n.doi])) n.citedByOpenAlex = oa.citedBy[n.doi];
     }
     if (!oa?.edges?.length) return;
-    const yearOf = (k) => graph.nodes.find((n) => n.id === k)?.year || null;
-    const all = CitegraphEdges.merge([...graph.edges, ...oa.edges]);
-    graph.edges = CitegraphEdges.resolveConflicts(all, yearOf);
-    const stats = {};
-    for (const e of graph.edges) {
-      for (const v of e.via || []) stats[v] = (stats[v] || 0) + 1;
-    }
-    graph.stats = stats;
+    CitegraphEdges.addEdges(graph, oa.edges);
     graph.meta = { ...(graph.meta || {}), openalex: oa.edges.length };
   }
 
@@ -534,9 +528,10 @@ class CitegraphUI {
       try {
         const graph = await this.buildGraph(scope);
         const doiToKey = new Map();
-        // Held items only — ghost DOIs would blow the OpenAlex filter URL.
-        for (const n of graph.nodes) {
-          if (!n.ghost && n.doi) doiToKey.set(n.doi, n.id);
+        // Held items only — ghost DOIs would blow the OpenAlex filter URL. Two
+        // items with one DOI go to the first, as buildGraph's links do.
+        for (const n of graph.papers) {
+          if (n.doi && !doiToKey.has(n.doi)) doiToKey.set(n.doi, n.id);
         }
         const oaToKey = (idOrDoi) => {
           const s = String(idOrDoi || "");
@@ -547,12 +542,17 @@ class CitegraphUI {
           return null;
         };
         const dois = [...doiToKey.keys()];
-        const { edges, citedBy } = await CitegraphOpenAlex.fetchEdges(dois, oaToKey);
+        const { edges, citedBy, requests, failed } = await CitegraphOpenAlex.fetchEdges(dois, oaToKey);
+        if (requests && failed === requests) {
+          // Keep what an earlier fetch saved rather than an empty answer.
+          this.sendTo(browser, "error", { error: `OpenAlex did not answer (${failed} requests failed)` });
+          return;
+        }
         await this.saveOpenAlexCache(this.scopeKey(scope), edges, citedBy);
         // Rebuild offline + cache so via/stats stay consistent.
         this.invalidate(this.scopeKey(scope));
         const merged = await this.buildGraph(scope);
-        this.sendTo(browser, "data", { graph: merged, openalex: { added: edges.length } });
+        this.sendTo(browser, "data", { graph: merged, openalex: { added: edges.length, failed } });
       } catch (err) {
         this.sendTo(browser, "error", { error: String(err && err.message) });
       }
@@ -587,7 +587,7 @@ class CitegraphUI {
   /** Write the graph's library papers to path as CSV; how many rows. */
   async exportCsv(graph, path) {
     await IOUtils.writeUTF8(path, CitegraphExport.csv(graph));
-    return graph.nodes.filter((n) => !n.ghost).length;
+    return graph.papers.length;
   }
 
   loadOpenAlexCache(scopeKey) {
@@ -666,6 +666,10 @@ class CitegraphUI {
             extra: field(item, "extra") || null,
             year: firstYear(field(item, "date", { unformatted: true })),
             creators: (item.getCreators() || []).map((c) => c.lastName || c.name || ""),
+            // As Zotero's CSV export writes them: authors only, "Last, First".
+            authors: (item.getCreators() || [])
+              .filter((c) => Zotero.CreatorTypes.getName(c.creatorTypeID) === "author")
+              .map((c) => (c.firstName ? `${c.lastName}, ${c.firstName}` : c.lastName || c.name || "")),
             venue: field(item, "publicationTitle") || field(item, "bookTitle") || "",
             collections: paths,
             collection: CitegraphEdges.primaryCollection(paths, scopePath),

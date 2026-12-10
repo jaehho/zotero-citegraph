@@ -1,4 +1,4 @@
-/* A graph's library papers as CSV, one row each with its citation counts.
+/* A graph's papers as CSV, one row each with its citation counts.
  * Pure JS — loaded by the plugin and in node --test.
  */
 "use strict";
@@ -11,20 +11,24 @@ var CitegraphExport = (function () {
     "Authors",
     "Year",
     "DOI",
-    "References in library",
-    "Cited by in library",
+    "References (in this export)",
+    "Cited by (in this export)",
     "Cited by (OpenAlex)",
   ];
 
-  /** The header, then a row per library paper, in the graph's order. */
+  /**
+   * The header, then a row per paper of the graph's scope (its collection
+   * with subcollections, or the selected items), linked or not, in the
+   * library's order. "In this export" counts only those papers.
+   */
   function rows(graph) {
     const cites = Edges.heldCitations(graph);
-    const papers = graph.nodes.filter((n) => !n.ghost);
+    const papers = graph.papers || graph.nodes.filter((n) => !n.ghost);
     return [
       HEADER,
       ...papers.map((n) => [
         n.title,
-        (n.creators || []).filter(Boolean).join("; "),
+        (n.authors || []).filter(Boolean).join("; "),
         n.year,
         n.doi,
         cites.get(n.id).refs.length,
@@ -42,8 +46,8 @@ var CitegraphExport = (function () {
   }
 
   /**
-   * The CSV text: CRLF line ends, and a byte order mark first, as Zotero's
-   * own CSV export writes, so Excel reads it as UTF-8.
+   * The CSV text: a byte order mark first, as Zotero's own CSV export
+   * writes, so Excel reads it as UTF-8; CRLF line ends, as RFC 4180 has.
    */
   function csv(graph) {
     return "\ufeff" + rows(graph).map((r) => r.map(field).join(",") + "\r\n").join("");

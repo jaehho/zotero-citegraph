@@ -47,13 +47,16 @@ window.citegraphSetData = function (json) {
     render();
   }
   if (msg.openalex) {
-    status.textContent = `OpenAlex: +${msg.openalex.added} edges`;
+    const failed = msg.openalex.failed ? `, ${msg.openalex.failed} requests failed` : "";
+    status.textContent = `OpenAlex: +${msg.openalex.added} edges${failed}`;
   }
   if ("exported" in msg) {
     const x = msg.exported;
-    const hint = graph.nodes.some((n) => n.citedByOpenAlex != null)
-      ? ""
-      : " (Fetch OpenAlex adds each paper's total citations)";
+    const papers = graph.papers || graph.nodes;
+    const hint =
+      papers.some((n) => n.doi && !n.ghost) && !papers.some((n) => n.citedByOpenAlex != null)
+        ? " (Fetch OpenAlex adds each paper's total citations)"
+        : "";
     status.textContent = x ? `Saved ${x.count} papers to ${x.name}${hint}` : "Export cancelled";
   }
 };

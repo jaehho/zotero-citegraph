@@ -33,7 +33,7 @@ The item pane **Citations** section shows References / Cited by for the selected
 Offline strategies (always): pdf-links, text-doi, extra-doi, title-match.
 OpenAlex only when you press **Fetch OpenAlex**.
 
-**Export CSV** saves a row for each paper of the graph in your library: title, authors, year, DOI, how many papers in your library it cites and how many cite it (a mutual citation counts for both), and its total citations in OpenAlex, which **Fetch OpenAlex** brings (the column is empty until then). The file is UTF-8 with a byte order mark, as Zotero's own CSV export writes it, so Excel opens it with accents intact.
+**Export CSV** saves a row for each paper the graph was built from (the collection with its subcollections, or the selected items), linked or not: title, authors, year, DOI, how many of those papers it cites and how many cite it (a mutual citation counts for both), and its total citations in OpenAlex, which **Fetch OpenAlex** brings (the column is empty until then; a paper without a DOI has none). The file is UTF-8 with a byte order mark, as Zotero's own CSV export writes it, so Excel opens it with accents intact.
 
 ## Develop
 
