@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build/refresh an isolated Zotero profile+data copy for live tests.
 # Storage/ PDFs are hardlinked from the real library (no 1.1G duplicate);
-# sqlite is always a real copy so the two instances never share a database.
+# every other storage file and the sqlite are real copies.
 #
 #   scripts/test-zotero-setup.sh          # create or refresh
 #   scripts/test-zotero-setup.sh --fresh  # wipe and rebuild
@@ -49,6 +49,14 @@ for dir in storage styles translators locate; do
     cp -al "$REAL_DATA/$dir" "$DATA/$dir" 2>/dev/null || cp -a "$REAL_DATA/$dir" "$DATA/$dir"
   fi
 done
+
+# 2b) Zotero writes some storage files in place, which through a hard link
+#     changes the real library's copy (#21): the reader saves its position to
+#     .zotero-reader-state with IOUtils.writeJSON and no temp file. Only PDFs
+#     stay linked (rotating or deleting pages writes them in place too, so
+#     the test Zotero must never do that); the rest are private copies.
+find "$DATA/storage" -type f -links +1 ! -iname '*.pdf' -exec sh -c \
+  'for f; do cp -p "$f" "$f.unlink" && mv -f "$f.unlink" "$f"; done' sh {} +
 
 # 3) plugin cache / misc — real copies, cheap
 for extra in citegraph zotero-citation-graph logs; do
