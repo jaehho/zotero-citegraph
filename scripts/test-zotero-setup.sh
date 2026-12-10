@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build/refresh an isolated Zotero profile+data copy for live tests.
 # Storage/ PDFs are hardlinked from the real library (no 1.1G duplicate);
-# every other storage file and the sqlite are real copies.
+# every other file and the sqlite are real copies.
 #
 #   scripts/test-zotero-setup.sh          # create or refresh
 #   scripts/test-zotero-setup.sh --fresh  # wipe and rebuild
@@ -50,13 +50,27 @@ for dir in storage styles translators locate; do
   fi
 done
 
-# 2b) Zotero writes some storage files in place, which through a hard link
+# 2b) Zotero writes some of these files in place, which through a hard link
 #     changes the real library's copy (#21): the reader saves its position to
 #     .zotero-reader-state with IOUtils.writeJSON and no temp file. Only PDFs
-#     stay linked (rotating or deleting pages writes them in place too, so
-#     the test Zotero must never do that); the rest are private copies.
-find "$DATA/storage" -type f -links +1 ! -iname '*.pdf' -exec sh -c \
-  'for f; do cp -p "$f" "$f.unlink" && mv -f "$f.unlink" "$f"; done' sh {} +
+#     stay linked; the rest become private copies. Rotating or deleting pages
+#     and Import Annotations write a PDF in place too, so the test Zotero
+#     must never do those. The temp name is unique so cp can never open, and
+#     truncate, another file of the real library.
+dirs=()
+for dir in storage styles translators locate; do
+  [[ -d "$DATA/$dir" ]] && dirs+=("$DATA/$dir")
+done
+if ((${#dirs[@]})); then
+  find "${dirs[@]}" -type f -links +1 ! -iname '*.pdf' -exec sh -c '
+    for f; do
+      t=$(mktemp "$f.XXXXXX") && cp -p "$f" "$t" && mv -f "$t" "$f" || { rm -f "$t"; exit 1; }
+    done' sh {} +
+  if find "${dirs[@]}" -type f -links +1 ! -iname '*.pdf' | grep -q .; then
+    echo "files other than PDFs are still hard links into $REAL_DATA" >&2
+    exit 1
+  fi
+fi
 
 # 3) plugin cache / misc — real copies, cheap
 for extra in citegraph zotero-citation-graph logs; do
