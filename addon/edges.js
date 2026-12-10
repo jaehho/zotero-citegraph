@@ -424,26 +424,31 @@ var CitegraphEdges = (function () {
     const merged = merge(raw);
     const resolved = resolveConflicts(merged, yearOf);
 
+    // Every paper of the scope, linked or not; nodes holds the linked ones.
+    const papers = new Map();
+    for (const [key, it] of byKey) {
+      papers.set(key, {
+        id: key,
+        key,
+        itemID: it.itemID,
+        title: it.title,
+        year: it.year || firstYear(it.date),
+        doi: it.doi ? normDoi(it.doi) : null,
+        creators: it.creators || [],
+        authors: it.authors || [],
+        venue: it.venue || "",
+        collections: it.collections || [],
+        collection: it.collection || primaryCollection(it.collections || []),
+        hasPdf: !!it.hasPdf,
+        ghost: false,
+        citedHere: 0,
+      });
+    }
     const nodes = new Map();
     const ensure = (key) => {
       if (nodes.has(key)) return nodes.get(key);
-      const it = byKey.get(key);
-      const n = it
-        ? {
-            id: key,
-            key,
-            itemID: it.itemID,
-            title: it.title,
-            year: it.year || firstYear(it.date),
-            doi: it.doi ? normDoi(it.doi) : null,
-            creators: it.creators || [],
-            venue: it.venue || "",
-            collections: it.collections || [],
-            collection: it.collection || primaryCollection(it.collections || []),
-            hasPdf: !!it.hasPdf,
-            ghost: false,
-            citedHere: 0,
-          }
+      const n = papers.has(key)
+        ? papers.get(key)
         : {
             id: key,
             key,
@@ -464,7 +469,7 @@ var CitegraphEdges = (function () {
 
     for (const e of resolved) {
       ensure(e.from);
-      ensure(e.to).citedHere++;
+      ensure(e.to);
     }
     if (!includeGhosts) {
       for (const [k, n] of [...nodes]) if (n.ghost) nodes.delete(k);
@@ -475,12 +480,82 @@ var CitegraphEdges = (function () {
       }
     }
 
-    return {
+    const graph = {
       nodes: [...nodes.values()],
+      papers: [...papers.values()],
       edges: resolved,
       stats,
       meta: { items: items.length, raw: raw.length, merged: merged.length },
     };
+    countCitedHere(graph);
+    return graph;
+  }
+
+  /**
+   * Fold more edges (OpenAlex's) into a built graph: merge and resolve them
+   * with its own, draw a paper that only they link, and recount citedHere
+   * and the per-strategy stats.
+   */
+  function addEdges(graph, extra) {
+    const papers = new Map((graph.papers || []).map((n) => [n.id, n]));
+    const yearOf = (k) => (papers.get(k) || graph.nodes.find((n) => n.id === k))?.year || null;
+    // merge() rebuilds every edge as one-way; a mutual edge goes in as its
+    // two directions, so resolveConflicts can find it mutual again.
+    const oneWay = graph.edges.flatMap((e) =>
+      e.mutual ? [{ ...e, mutual: false }, { ...e, from: e.to, to: e.from, mutual: false }] : [e],
+    );
+    graph.edges = resolveConflicts(merge([...oneWay, ...extra]), yearOf);
+    const drawn = new Set(graph.nodes.map((n) => n.id));
+    for (const e of graph.edges) {
+      for (const k of [e.from, e.to]) {
+        if (!drawn.has(k) && papers.has(k)) {
+          graph.nodes.push(papers.get(k));
+          drawn.add(k);
+        }
+      }
+    }
+    countCitedHere(graph);
+    const stats = {};
+    for (const e of graph.edges) {
+      for (const v of e.via || []) stats[v] = (stats[v] || 0) + 1;
+    }
+    graph.stats = stats;
+  }
+
+  /**
+   * Set each node's citedHere: how many papers of the graph cite it, a
+   * mutual edge counting for both ends.
+   */
+  function countCitedHere(graph) {
+    const byId = new Map([...(graph.papers || []), ...graph.nodes].map((n) => [n.id, n]));
+    for (const n of byId.values()) n.citedHere = 0;
+    for (const e of graph.edges) {
+      if (byId.has(e.to)) byId.get(e.to).citedHere++;
+      if (e.mutual && byId.has(e.from)) byId.get(e.from).citedHere++;
+    }
+  }
+
+  /**
+   * Which papers of the graph (graph.papers: its scope's library items,
+   * linked or not) each one cites, and which cite it. A mutual edge stands
+   * for a citation each way, so each paper of the pair is in both of the
+   * other's lists. Ghosts (cited works not in the library) are in no list.
+   * @returns {Map<string, {refs: string[], citers: string[]}>} held id -> ids
+   */
+  function heldCitations(graph) {
+    const out = new Map(
+      (graph.papers || graph.nodes.filter((n) => !n.ghost)).map((n) => [n.id, { refs: [], citers: [] }]),
+    );
+    const cite = (from, to) => {
+      if (!out.has(from) || !out.has(to)) return;
+      out.get(from).refs.push(to);
+      out.get(to).citers.push(from);
+    };
+    for (const e of graph.edges) {
+      cite(e.from, e.to);
+      if (e.mutual) cite(e.to, e.from);
+    }
+    return out;
   }
 
   /**
@@ -542,6 +617,9 @@ var CitegraphEdges = (function () {
     merge,
     resolveConflicts,
     buildGraph,
+    addEdges,
+    countCitedHere,
+    heldCitations,
     primaryCollection,
     assignHues,
     STRATEGY_RANK,

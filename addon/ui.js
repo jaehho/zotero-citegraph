@@ -229,12 +229,14 @@ class CitegraphUI {
     // Count and show held items only. Ghosts (cited DOIs not in the library)
     // have no chip, so counting them made "115" sit over a handful of chips.
     const held = new Map(graph.nodes.filter((n) => !n.ghost).map((n) => [n.id, n]));
-    const outgoing = graph.edges.filter((e) => e.from === item.key && held.has(e.to));
-    const incoming = graph.edges.filter((e) => e.to === item.key && held.has(e.from));
+    const { refs: outgoing, citers: incoming } = CitegraphEdges.heldCitations(graph).get(item.key) || {
+      refs: [],
+      citers: [],
+    };
     setSectionSummary?.(`${outgoing.length} ← → ${incoming.length}`);
 
     const doc = body.ownerDocument;
-    const row = (label, list, dir) => {
+    const row = (label, list) => {
       const wrap = doc.createElement("div");
       wrap.style.cssText = "margin:4px 0";
       const h = doc.createElement("div");
@@ -249,8 +251,8 @@ class CitegraphUI {
         none.style.opacity = "0.5";
         chips.appendChild(none);
       }
-      for (const e of list) {
-        const other = held.get(dir === "out" ? e.to : e.from);
+      for (const id of list) {
+        const other = held.get(id);
         const chip = doc.createElement("button");
         chip.textContent = other.year ? `${shortAuthor(other)} ${other.year}` : shortAuthor(other);
         chip.title = other.title;
@@ -272,8 +274,8 @@ class CitegraphUI {
     // Index-standard terminology (Scopus / Semantic Scholar tabs, OpenAlex
     // "Referenced works" / "Cited by"): outgoing = References, incoming =
     // Cited by.
-    body.appendChild(row("References", outgoing, "out"));
-    body.appendChild(row("Cited by", incoming, "in"));
+    body.appendChild(row("References", outgoing));
+    body.appendChild(row("Cited by", incoming));
   }
 
   // -- graph tab -----------------------------------------------------------
@@ -411,18 +413,15 @@ class CitegraphUI {
     return graph;
   }
 
-  /** Fold cached OpenAlex edges in and recount honesty stats. */
+  /** Fold cached OpenAlex edges and citation counts in and recount honesty stats. */
   mergeCachedOpenAlex(key, graph) {
     const oa = this.loadOpenAlexCache(key);
-    if (!oa?.edges?.length) return;
-    const yearOf = (k) => graph.nodes.find((n) => n.id === k)?.year || null;
-    const all = CitegraphEdges.merge([...graph.edges, ...oa.edges]);
-    graph.edges = CitegraphEdges.resolveConflicts(all, yearOf);
-    const stats = {};
-    for (const e of graph.edges) {
-      for (const v of e.via || []) stats[v] = (stats[v] || 0) + 1;
+    // Counts are kept by DOI, so a paper whose DOI changed shows none.
+    for (const n of graph.papers) {
+      if (n.doi && Number.isInteger(oa?.citedBy?.[n.doi])) n.citedByOpenAlex = oa.citedBy[n.doi];
     }
-    graph.stats = stats;
+    if (!oa?.edges?.length) return;
+    CitegraphEdges.addEdges(graph, oa.edges);
     graph.meta = { ...(graph.meta || {}), openalex: oa.edges.length };
   }
 
@@ -529,9 +528,10 @@ class CitegraphUI {
       try {
         const graph = await this.buildGraph(scope);
         const doiToKey = new Map();
-        // Held items only — ghost DOIs would blow the OpenAlex filter URL.
-        for (const n of graph.nodes) {
-          if (!n.ghost && n.doi) doiToKey.set(n.doi, n.id);
+        // Held items only — ghost DOIs would blow the OpenAlex filter URL. Two
+        // items with one DOI go to the first, as buildGraph's links do.
+        for (const n of graph.papers) {
+          if (n.doi && !doiToKey.has(n.doi)) doiToKey.set(n.doi, n.id);
         }
         const oaToKey = (idOrDoi) => {
           const s = String(idOrDoi || "");
@@ -542,16 +542,52 @@ class CitegraphUI {
           return null;
         };
         const dois = [...doiToKey.keys()];
-        const { edges } = await CitegraphOpenAlex.fetchEdges(dois, oaToKey);
-        await this.saveOpenAlexCache(this.scopeKey(scope), edges);
+        const { edges, citedBy, requests, failed } = await CitegraphOpenAlex.fetchEdges(dois, oaToKey);
+        if (requests && failed === requests) {
+          // Keep what an earlier fetch saved rather than an empty answer.
+          this.sendTo(browser, "error", { error: `OpenAlex did not answer (${failed} requests failed)` });
+          return;
+        }
+        await this.saveOpenAlexCache(this.scopeKey(scope), edges, citedBy);
         // Rebuild offline + cache so via/stats stay consistent.
         this.invalidate(this.scopeKey(scope));
         const merged = await this.buildGraph(scope);
-        this.sendTo(browser, "data", { graph: merged, openalex: { added: edges.length } });
+        this.sendTo(browser, "data", { graph: merged, openalex: { added: edges.length, failed } });
       } catch (err) {
         this.sendTo(browser, "error", { error: String(err && err.message) });
       }
     }
+    if (action.type === "export-csv") {
+      try {
+        const graph = await this.buildGraph(scope);
+        const path = await this.pickCsvPath(browser.ownerGlobal, `${scope.title || "Citation Graph"}.csv`);
+        if (!path) {
+          this.sendTo(browser, "exported", { exported: null });
+          return;
+        }
+        const count = await this.exportCsv(graph, path);
+        this.sendTo(browser, "exported", { exported: { count, name: PathUtils.filename(path) } });
+      } catch (err) {
+        this.sendTo(browser, "error", { error: String(err && err.message) });
+      }
+    }
+  }
+
+  /** Where to save the CSV, from a save dialog; null when cancelled. */
+  async pickCsvPath(win, defaultName) {
+    const { FilePicker } = ChromeUtils.importESModule("chrome://zotero/content/modules/filePicker.mjs");
+    const fp = new FilePicker();
+    fp.init(win, "Export Citation Counts", fp.modeSave);
+    fp.appendFilter("CSV", "*.csv");
+    fp.defaultString = defaultName.replace(/[/\\:*?"<>|]/g, "-");
+    const rv = await fp.show();
+    return rv === fp.returnOK || rv === fp.returnReplace ? fp.file : null;
+  }
+
+  /** Write the graph's library papers to path as CSV; how many rows. */
+  async exportCsv(graph, path) {
+    await IOUtils.writeUTF8(path, CitegraphExport.csv(graph));
+    return graph.papers.length;
   }
 
   loadOpenAlexCache(scopeKey) {
@@ -564,7 +600,7 @@ class CitegraphUI {
     }
   }
 
-  saveOpenAlexCache(scopeKey, edges) {
+  saveOpenAlexCache(scopeKey, edges, citedBy = {}) {
     // IOUtils.exists/makeDirectory are async — do not test exists() as a boolean.
     const dir = PathUtils.join(Zotero.DataDirectory.dir, "citegraph");
     const path = PathUtils.join(dir, "openalex.json");
@@ -574,7 +610,7 @@ class CitegraphUI {
       try {
         all = JSON.parse(await IOUtils.readUTF8(path));
       } catch (e) {}
-      all[scopeKey] = { edges, at: Date.now() };
+      all[scopeKey] = { edges, citedBy, at: Date.now() };
       await IOUtils.writeUTF8(path, JSON.stringify(all));
     })();
   }
@@ -630,6 +666,10 @@ class CitegraphUI {
             extra: field(item, "extra") || null,
             year: firstYear(field(item, "date", { unformatted: true })),
             creators: (item.getCreators() || []).map((c) => c.lastName || c.name || ""),
+            // As Zotero's CSV export writes them: authors only, "Last, First".
+            authors: (item.getCreators() || [])
+              .filter((c) => Zotero.CreatorTypes.getName(c.creatorTypeID) === "author")
+              .map((c) => (c.firstName ? `${c.lastName}, ${c.firstName}` : c.lastName || c.name || "")),
             venue: field(item, "publicationTitle") || field(item, "bookTitle") || "",
             collections: paths,
             collection: CitegraphEdges.primaryCollection(paths, scopePath),

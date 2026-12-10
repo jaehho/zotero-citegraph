@@ -124,7 +124,11 @@ var CitegraphSelfTest = (function () {
       }
 
       // -- item-pane ego -----------------------------------------------------
-      const item = Zotero.Items.get(held[0]?.itemID) || collection.getChildItems()[0];
+      // A mutual edge's `to` paper cites its `from` paper too, which only the
+      // `from` end's References would show if the pane read edges one way.
+      const mutualTo = graph.nodes.find((n) => n.id === graph.edges.find((e) => e.mutual)?.to);
+      ok("ego item in a mutual pair", !!mutualTo, mutualTo?.title);
+      const item = Zotero.Items.get(mutualTo?.itemID ?? held[0]?.itemID) || collection.getChildItems()[0];
       ok("ego item", !!item, item?.getField?.("title"));
       if (item) {
         const body = {
@@ -138,8 +142,11 @@ var CitegraphSelfTest = (function () {
         const eg = await ui.graphForItem(item);
         ok("ego graph", eg.nodes.length >= 1, `nodes ${eg.nodes.length}`);
         const heldIDs = new Set(eg.nodes.filter((n) => !n.ghost).map((n) => n.id));
-        const refs = eg.edges.filter((e) => e.from === item.key && heldIDs.has(e.to)).length;
-        const citedBy = eg.edges.filter((e) => e.to === item.key && heldIDs.has(e.from)).length;
+        // A mutual edge is a citation each way.
+        const cites = (from, to) =>
+          eg.edges.filter((e) => heldIDs.has(e.from) && heldIDs.has(e.to) && ((e.from === from && e.to === to) || (e.mutual && e.from === to && e.to === from))).length;
+        const refs = [...heldIDs].reduce((sum, id) => sum + cites(item.key, id), 0);
+        const citedBy = [...heldIDs].reduce((sum, id) => sum + cites(id, item.key), 0);
         ok(
           "ego summary counts held items only",
           summary === `${refs} ← → ${citedBy}`,
@@ -189,13 +196,15 @@ var CitegraphSelfTest = (function () {
           const d = String(s || "").replace(/^https?:\/\/doi\.org\//, "");
           return doiToKey.get(d) || doiToKey.get(s) || null;
         };
-        const { edges: oaEdges, unresolved } = await CitegraphOpenAlex.fetchEdges(
+        const { edges: oaEdges, unresolved, citedBy } = await CitegraphOpenAlex.fetchEdges(
           [...doiToKey.keys()],
           toKey,
         );
         oaAdded = oaEdges.length;
         ok("OpenAlex fetch", oaEdges.length > 0, `edges ${oaEdges.length}, unresolved ${unresolved}`);
-        await ui.saveOpenAlexCache(ui.scopeKey({ kind: "collection", collection }), oaEdges);
+        const counted = Object.keys(citedBy).length;
+        ok("OpenAlex citation counts", counted > 0, `${counted} of ${doiToKey.size} papers with a DOI`);
+        await ui.saveOpenAlexCache(ui.scopeKey({ kind: "collection", collection }), oaEdges, citedBy);
         // rebuild picks up the cache
         ui.adapterCache.delete(ui.scopeKey({ kind: "collection", collection }));
         const g2 = await ui.buildGraph({ kind: "collection", collection });
@@ -209,6 +218,12 @@ var CitegraphSelfTest = (function () {
           m2 >= 6,
           `got ${m2}, edges ${g2.edges.length}`,
         );
+        // merge() rebuilds edges one-way; the offline mutual pairs must come
+        // out of the OpenAlex merge mutual still.
+        const pair = (e) => [e.from, e.to].sort().join("|");
+        const mutualAfter = new Set(g2.edges.filter((e) => e.mutual).map(pair));
+        const lost = graph.edges.filter((e) => e.mutual && !mutualAfter.has(pair(e))).length;
+        ok("offline mutual pairs stay mutual after OpenAlex", lost === 0, `${lost} of ${graph.edges.filter((e) => e.mutual).length} lost`);
         ok(
           "no reverse into 2025/2026",
           !hasFalsePair(g2) && !olderCitesMuchNewer(g2),
@@ -313,6 +328,39 @@ var CitegraphSelfTest = (function () {
         if (!walk.pass && !(walk.steps || []).length) ok("user walk", false, (walk.failed || []).join("; "));
       } else {
         ok("citegraphUserWalk", false, "missing");
+      }
+
+      // -- Export CSV: the button through the action to the file --------------
+      // The save dialog is the one step left out: pickCsvPath answers with a
+      // path of the test's own.
+      if (browser && content) {
+        const csvPath = "/tmp/citegraph-export.csv";
+        await IOUtils.remove(csvPath, { ignoreAbsent: true });
+        ui.pickCsvPath = async () => csvPath;
+        try {
+          content.document.getElementById("export").click();
+          let text = null;
+          for (let i = 0; i < 50 && text == null; i++) {
+            await sleep(100);
+            // readUTF8 drops the byte order mark, which is part of what is checked.
+            text = (await IOUtils.exists(csvPath))
+              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(await IOUtils.read(csvPath))
+              : null;
+          }
+          const g = await ui.buildGraph({ kind: "collection", collection });
+          const held = g.papers;
+          ok("export CSV writes the graph's papers", text === CitegraphExport.csv(g), `${held.length} papers, ${text == null ? "no file" : text.length + " chars"}`);
+          ok(
+            "export CSV has OpenAlex counts",
+            held.some((n) => Number.isInteger(n.citedByOpenAlex)),
+            `${held.filter((n) => Number.isInteger(n.citedByOpenAlex)).length} of ${held.length}`,
+          );
+          await sleep(100);
+          const said = content.document.getElementById("status").textContent;
+          ok("export CSV status", said.startsWith(`Saved ${held.length} papers to citegraph-export.csv`), said);
+        } finally {
+          delete ui.pickCsvPath;
+        }
       }
 
       // -- rebuild action ----------------------------------------------------
