@@ -164,8 +164,10 @@ var CitegraphSelfTest = (function () {
       } catch (e) {}
       await sleep(600); // pane render + Fluent pass
       const win1 = Zotero.getMainWindows()[0];
-      const secEl = win1.document.querySelector("item-pane-custom-section");
-      ok("ego pane in DOM", !!secEl);
+      // Other plugins add custom sections too (Scite's comes first in the
+      // test profile), so find this plugin's by its pane ID (#25).
+      const secEl = [...win1.document.querySelectorAll("item-pane-custom-section")].find((el) => el.paneID === ui.paneID);
+      ok("ego pane in DOM", !!secEl, ui.paneID);
       if (secEl) {
         const cs = secEl._section;
         const titleEl = cs?.querySelector(".title");
