@@ -34,11 +34,13 @@ rm -f "$REPORT"
 ZPID=""
 cleanup() {
   rm -f "$ARM"
-  if [[ -z "$ZPID" && -n "${WRAPPER:-}" ]]; then ZPID=$(pgrep -P "$WRAPPER" -x zotero-bin || true); fi
+  # With no zotero-bin child yet, stopping the wrapper keeps it from starting one.
+  if [[ -z "$ZPID" && -n "${WRAPPER:-}" ]]; then ZPID=$(pgrep -P "$WRAPPER" -x zotero-bin || echo "$WRAPPER"); fi
+  # It may exit between the check and the kill; under set -e that would turn a pass into exit 1.
   if [[ -n "$ZPID" ]] && kill -0 "$ZPID" 2>/dev/null; then
-    kill "$ZPID"
+    kill "$ZPID" 2>/dev/null || true
     for _ in $(seq 1 50); do kill -0 "$ZPID" 2>/dev/null || break; sleep 0.2; done
-    if kill -0 "$ZPID" 2>/dev/null; then kill -9 "$ZPID"; fi
+    if kill -0 "$ZPID" 2>/dev/null; then kill -9 "$ZPID" 2>/dev/null || true; fi
   fi
 }
 trap cleanup EXIT
