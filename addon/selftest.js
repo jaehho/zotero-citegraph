@@ -337,7 +337,8 @@ var CitegraphSelfTest = (function () {
         const csvPath = "/tmp/citegraph-export.csv";
         await IOUtils.remove(csvPath, { ignoreAbsent: true });
         ui.pickCsvPath = async () => csvPath;
-        try {
+        const exportCsv = async () => {
+          await IOUtils.remove(csvPath, { ignoreAbsent: true });
           content.document.getElementById("export").click();
           let text = null;
           for (let i = 0; i < 50 && text == null; i++) {
@@ -347,6 +348,10 @@ var CitegraphSelfTest = (function () {
               ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(await IOUtils.read(csvPath))
               : null;
           }
+          return text;
+        };
+        try {
+          const text = await exportCsv();
           const g = await ui.buildGraph({ kind: "collection", collection });
           const held = g.papers;
           ok("export CSV writes the graph's papers", text === CitegraphExport.csv(g), `${held.length} papers, ${text == null ? "no file" : text.length + " chars"}`);
@@ -358,6 +363,57 @@ var CitegraphSelfTest = (function () {
           await sleep(100);
           const said = content.document.getElementById("status").textContent;
           ok("export CSV status", said.startsWith(`Saved ${held.length} papers to citegraph-export.csv`), said);
+
+          // A title edited after the graph was built shows in the next
+          // export without Rebuild (#18); saving an annotation keeps the
+          // cached graph.
+          const key = ui.scopeKey({ kind: "collection", collection });
+          const pdf = held
+            .map((n) => Zotero.Items.get(n.itemID))
+            .flatMap((it) => it.getAttachments().map((id) => Zotero.Items.get(id)))
+            .find((a) => a?.attachmentContentType === "application/pdf");
+          if (pdf) {
+            const note = new Zotero.Item("annotation");
+            note.libraryID = pdf.libraryID;
+            note.parentID = pdf.id;
+            note.annotationType = "highlight";
+            note.annotationText = "citegraph live test";
+            note.annotationColor = "#ffd400";
+            note.annotationPageLabel = "1";
+            note.annotationSortIndex = "00000|000000|00000";
+            note.annotationPosition = JSON.stringify({ pageIndex: 0, rects: [[10, 10, 20, 20]] });
+            const had = ui.adapterCache.has(key);
+            const seen = [];
+            const handle = ui.onLibraryChange;
+            ui.onLibraryChange = function (event, type, ids) {
+              seen.push(`${event} ${type} ${ids.map((id) => (typeof id === "number" ? Zotero.Items.get(id)?.itemType : id)).join(",")}`);
+              return handle.call(this, event, type, ids);
+            };
+            await note.saveTx();
+            await sleep(100);
+            ui.onLibraryChange = handle;
+            ok("an annotation keeps the cached graph", had && ui.adapterCache.has(key), `cached before: ${had}; events: ${seen.join("; ")}`);
+            await note.eraseTx();
+          } else {
+            ok("an annotation keeps the cached graph", false, "no PDF in the collection");
+          }
+          await ui.buildGraph({ kind: "collection", collection });
+          const paper = Zotero.Items.get(held[0].itemID);
+          const title0 = paper.getField("title");
+          const builds0 = ui.buildCount;
+          paper.setField("title", title0 + " (edited for the live test)");
+          await paper.saveTx();
+          try {
+            const after = await exportCsv();
+            ok(
+              "export CSV shows an edit without Rebuild",
+              !!after?.includes("(edited for the live test)"),
+              `${ui.buildCount - builds0} rebuilds, ${after == null ? "no file" : after.length + " chars"}`,
+            );
+          } finally {
+            paper.setField("title", title0);
+            await paper.saveTx();
+          }
         } finally {
           delete ui.pickCsvPath;
         }

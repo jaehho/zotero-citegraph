@@ -16,12 +16,37 @@ class CitegraphUI {
     this.scanner = new ScanWorker("resource://" + this.resRoot + "/scan-worker.js");
     this.pdfLinks = new PdfLinkCache();
     this.tabHooksInstalled = new WeakSet();
+    this.notifierID = null;
   }
 
   async startup() {
     for (const win of Zotero.getMainWindows()) this.attach(win);
     this.registerMenus();
     this.registerItemPane();
+    this.notifierID = Zotero.Notifier.registerObserver(
+      { notify: (event, type, ids) => this.onLibraryChange(event, type, ids) },
+      ["item", "collection-item", "collection"],
+      "citegraph",
+    );
+  }
+
+  /**
+   * Drop every cached graph when an item, a collection or what a collection
+   * holds changes, so the graph, the item pane and Export CSV read the
+   * library as it is now (#18). Annotating while reading keeps the cache:
+   * saving an annotation sends "add" for it and "modify" for its
+   * attachment, and a graph reads neither (an attachment added or removed
+   * still drops it).
+   */
+  onLibraryChange(event, type, ids) {
+    if (type === "item") {
+      const items = ids.map((id) => Zotero.Items.get(id));
+      if (event === "add" && items.every((it) => it?.isAnnotation())) return;
+      if (event === "modify" && items.every((it) => it?.isAnnotation() || it?.isAttachment())) return;
+    }
+    for (const key of new Set([...this.adapterCache.keys(), ...this.building.keys()])) {
+      this.invalidate(key);
+    }
   }
 
   ensureFTL(win) {
@@ -34,6 +59,7 @@ class CitegraphUI {
   }
 
   shutdown() {
+    if (this.notifierID) Zotero.Notifier.unregisterObserver(this.notifierID);
     this.unregisterMenus();
     if (this.paneID && Zotero.ItemPaneManager?.unregisterSection) {
       try {
