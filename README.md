@@ -20,7 +20,7 @@ enough; Zotero only loads what the plugin manager registers.)
 
 Right-click a collection or selected items → **Show Citation Graph**.
 
-Top bar: search · Rebuild · Fetch OpenAlex · size-by · color-by · ghosts.
+Top bar: search · Rebuild · Fetch OpenAlex · Export CSV · size-by · color-by · ghosts.
 That is the whole control surface. No physics sliders.
 
 Papers sit near the papers they share references and citers with, not near what they cite: most papers in a field cite the same few hubs, which would pull everything into one ball. Color → **group** (the default) colors each group of related papers and labels it with words its titles share. Citation links stay faint until you hover or click a paper.
@@ -32,6 +32,8 @@ The item pane **Citations** section shows References / Cited by for the selected
 
 Offline strategies (always): pdf-links, text-doi, extra-doi, title-match.
 OpenAlex only when you press **Fetch OpenAlex**.
+
+**Export CSV** saves a row for each paper of the graph in your library: title, authors, year, DOI, how many papers in your library it cites and how many cite it (a mutual citation counts for both), and its total citations in OpenAlex, which **Fetch OpenAlex** brings (the column is empty until then). The file is UTF-8 with a byte order mark, as Zotero's own CSV export writes it, so Excel opens it with accents intact.
 
 ## Develop
 

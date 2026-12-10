@@ -189,13 +189,15 @@ var CitegraphSelfTest = (function () {
           const d = String(s || "").replace(/^https?:\/\/doi\.org\//, "");
           return doiToKey.get(d) || doiToKey.get(s) || null;
         };
-        const { edges: oaEdges, unresolved } = await CitegraphOpenAlex.fetchEdges(
+        const { edges: oaEdges, unresolved, citedBy } = await CitegraphOpenAlex.fetchEdges(
           [...doiToKey.keys()],
           toKey,
         );
         oaAdded = oaEdges.length;
         ok("OpenAlex fetch", oaEdges.length > 0, `edges ${oaEdges.length}, unresolved ${unresolved}`);
-        await ui.saveOpenAlexCache(ui.scopeKey({ kind: "collection", collection }), oaEdges);
+        const counted = Object.keys(citedBy).length;
+        ok("OpenAlex citation counts", counted > 0, `${counted} of ${doiToKey.size} papers with a DOI`);
+        await ui.saveOpenAlexCache(ui.scopeKey({ kind: "collection", collection }), oaEdges, citedBy);
         // rebuild picks up the cache
         ui.adapterCache.delete(ui.scopeKey({ kind: "collection", collection }));
         const g2 = await ui.buildGraph({ kind: "collection", collection });
@@ -313,6 +315,39 @@ var CitegraphSelfTest = (function () {
         if (!walk.pass && !(walk.steps || []).length) ok("user walk", false, (walk.failed || []).join("; "));
       } else {
         ok("citegraphUserWalk", false, "missing");
+      }
+
+      // -- Export CSV: the button through the action to the file --------------
+      // The save dialog is the one step left out: pickCsvPath answers with a
+      // path of the test's own.
+      if (browser && content) {
+        const csvPath = "/tmp/citegraph-export.csv";
+        await IOUtils.remove(csvPath, { ignoreAbsent: true });
+        ui.pickCsvPath = async () => csvPath;
+        try {
+          content.document.getElementById("export").click();
+          let text = null;
+          for (let i = 0; i < 50 && text == null; i++) {
+            await sleep(100);
+            // readUTF8 drops the byte order mark, which is part of what is checked.
+            text = (await IOUtils.exists(csvPath))
+              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(await IOUtils.read(csvPath))
+              : null;
+          }
+          const g = await ui.buildGraph({ kind: "collection", collection });
+          const held = g.nodes.filter((n) => !n.ghost);
+          ok("export CSV writes the graph's papers", text === CitegraphExport.csv(g), `${held.length} papers, ${text == null ? "no file" : text.length + " chars"}`);
+          ok(
+            "export CSV has OpenAlex counts",
+            held.some((n) => Number.isInteger(n.citedByOpenAlex)),
+            `${held.filter((n) => Number.isInteger(n.citedByOpenAlex)).length} of ${held.length}`,
+          );
+          await sleep(100);
+          const said = content.document.getElementById("status").textContent;
+          ok("export CSV status", said.startsWith(`Saved ${held.length} papers to citegraph-export.csv`), said);
+        } finally {
+          delete ui.pickCsvPath;
+        }
       }
 
       // -- rebuild action ----------------------------------------------------

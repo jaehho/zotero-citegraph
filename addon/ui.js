@@ -411,9 +411,12 @@ class CitegraphUI {
     return graph;
   }
 
-  /** Fold cached OpenAlex edges in and recount honesty stats. */
+  /** Fold cached OpenAlex edges and citation counts in and recount honesty stats. */
   mergeCachedOpenAlex(key, graph) {
     const oa = this.loadOpenAlexCache(key);
+    for (const n of graph.nodes) {
+      if (!n.ghost && Number.isInteger(oa?.citedBy?.[n.id])) n.citedByOpenAlex = oa.citedBy[n.id];
+    }
     if (!oa?.edges?.length) return;
     const yearOf = (k) => graph.nodes.find((n) => n.id === k)?.year || null;
     const all = CitegraphEdges.merge([...graph.edges, ...oa.edges]);
@@ -542,8 +545,8 @@ class CitegraphUI {
           return null;
         };
         const dois = [...doiToKey.keys()];
-        const { edges } = await CitegraphOpenAlex.fetchEdges(dois, oaToKey);
-        await this.saveOpenAlexCache(this.scopeKey(scope), edges);
+        const { edges, citedBy } = await CitegraphOpenAlex.fetchEdges(dois, oaToKey);
+        await this.saveOpenAlexCache(this.scopeKey(scope), edges, citedBy);
         // Rebuild offline + cache so via/stats stay consistent.
         this.invalidate(this.scopeKey(scope));
         const merged = await this.buildGraph(scope);
@@ -552,6 +555,37 @@ class CitegraphUI {
         this.sendTo(browser, "error", { error: String(err && err.message) });
       }
     }
+    if (action.type === "export-csv") {
+      try {
+        const graph = await this.buildGraph(scope);
+        const path = await this.pickCsvPath(browser.ownerGlobal, `${scope.title || "Citation Graph"}.csv`);
+        if (!path) {
+          this.sendTo(browser, "exported", { exported: null });
+          return;
+        }
+        const count = await this.exportCsv(graph, path);
+        this.sendTo(browser, "exported", { exported: { count, name: PathUtils.filename(path) } });
+      } catch (err) {
+        this.sendTo(browser, "error", { error: String(err && err.message) });
+      }
+    }
+  }
+
+  /** Where to save the CSV, from a save dialog; null when cancelled. */
+  async pickCsvPath(win, defaultName) {
+    const { FilePicker } = ChromeUtils.importESModule("chrome://zotero/content/modules/filePicker.mjs");
+    const fp = new FilePicker();
+    fp.init(win, "Export Citation Counts", fp.modeSave);
+    fp.appendFilter("CSV", "*.csv");
+    fp.defaultString = defaultName.replace(/[/\\:*?"<>|]/g, "-");
+    const rv = await fp.show();
+    return rv === fp.returnOK || rv === fp.returnReplace ? fp.file : null;
+  }
+
+  /** Write the graph's library papers to path as CSV; how many rows. */
+  async exportCsv(graph, path) {
+    await IOUtils.writeUTF8(path, CitegraphExport.csv(graph));
+    return graph.nodes.filter((n) => !n.ghost).length;
   }
 
   loadOpenAlexCache(scopeKey) {
@@ -564,7 +598,7 @@ class CitegraphUI {
     }
   }
 
-  saveOpenAlexCache(scopeKey, edges) {
+  saveOpenAlexCache(scopeKey, edges, citedBy = {}) {
     // IOUtils.exists/makeDirectory are async — do not test exists() as a boolean.
     const dir = PathUtils.join(Zotero.DataDirectory.dir, "citegraph");
     const path = PathUtils.join(dir, "openalex.json");
@@ -574,7 +608,7 @@ class CitegraphUI {
       try {
         all = JSON.parse(await IOUtils.readUTF8(path));
       } catch (e) {}
-      all[scopeKey] = { edges, at: Date.now() };
+      all[scopeKey] = { edges, citedBy, at: Date.now() };
       await IOUtils.writeUTF8(path, JSON.stringify(all));
     })();
   }

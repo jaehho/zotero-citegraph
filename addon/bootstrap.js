@@ -22,6 +22,7 @@ async function startup({ id, version, rootURI }, reason) {
   Services.scriptloader.loadSubScript(rootURI + "edges.js");
   Services.scriptloader.loadSubScript(rootURI + "pdfscan.js");
   Services.scriptloader.loadSubScript(rootURI + "openalex.js");
+  Services.scriptloader.loadSubScript(rootURI + "export.js");
   Services.scriptloader.loadSubScript(rootURI + "ui.js");
 
   Citegraph = new CitegraphUI({ rootURI, id, version, resRoot: "citegraph" });
