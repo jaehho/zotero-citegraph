@@ -1,7 +1,10 @@
 /* Chrome-side UI: menus, graph tab, item-pane ego. */
 "use strict";
 
-class CitegraphUI {
+// Globals are var, as in the other scripts: Zotero keeps a plugin's scope
+// across disable and enable, and loading a class or let declaration into it
+// a second time is a SyntaxError that leaves the plugin without menus.
+var CitegraphUI = class CitegraphUI {
   constructor({ rootURI, id, version, resRoot }) {
     this.rootURI = rootURI;
     this.id = id;
@@ -811,7 +814,7 @@ class CitegraphUI {
       },
     };
   }
-}
+};
 
 // -- shared helpers (Jajaho-slim) ------------------------------------------
 
@@ -820,7 +823,7 @@ class CitegraphUI {
  * the worker cannot start, does it on the main thread as before, so the graph
  * still builds.
  */
-class ScanWorker {
+var ScanWorker = class ScanWorker {
   constructor(url) {
     this.url = url;
     this.worker = null;
@@ -915,14 +918,14 @@ class ScanWorker {
     for (const w of this.waiting.values()) w.resolve(w.empty);
     this.waiting.clear();
   }
-}
+};
 
 /**
  * Each PDF's link URIs, keyed "libraryID/attachmentKey" and valid while the
  * file keeps its size and mtime. Saved to citegraph/pdf-links.json in the
  * data directory so a restart does not rescan every PDF.
  */
-class PdfLinkCache {
+var PdfLinkCache = class PdfLinkCache {
   constructor() {
     this.entries = new Map(); // id -> {size, mtime, uris}
     this.loading = null;
@@ -990,7 +993,7 @@ class PdfLinkCache {
     this.clear();
     await IOUtils.remove(this.path, { ignoreAbsent: true });
   }
-}
+};
 
 function scanOnMainThread(bytes) {
   return CitegraphPdfScan.scanUriAnnotations(bytes, inflater());
@@ -1066,7 +1069,7 @@ function ftCachePath(att) {
   }
 }
 
-let _pako;
+var _pako;
 function inflater() {
   if (_pako === undefined) {
     try {

@@ -569,6 +569,25 @@ var CitegraphSelfTest = (function () {
       }
     } catch (e) {}
 
+    // Last, since it replaces this plugin instance: Zotero keeps the
+    // plugin's scope across disable and enable, so the second startup loads
+    // ui.js into it again and must get a working instance.
+    try {
+      const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+      const addon = await AddonManager.getAddonByID(ui.id);
+      await addon.disable();
+      await addon.enable();
+      await sleep(500);
+      const fresh = typeof Citegraph !== "undefined" ? Citegraph : null;
+      ok(
+        "disable and enable start a new instance",
+        !!fresh && fresh !== ui && !!fresh.notifierID,
+        `active ${addon.isActive}, new instance ${!!fresh && fresh !== ui}, observer ${fresh?.notifierID ?? "none"}`,
+      );
+    } catch (e) {
+      ok("disable and enable start a new instance", false, String(e && e.message));
+    }
+
     const pass = checks.every((c) => c.pass);
     const report = {
       at: new Date().toISOString(),
