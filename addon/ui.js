@@ -19,6 +19,7 @@ var CitegraphUI = class CitegraphUI {
     this.scanner = new ScanWorker("resource://" + this.resRoot + "/scan-worker.js");
     this.pdfLinks = new PdfLinkCache();
     this.tabHooksInstalled = new WeakSet();
+    this.unwrapTabState = []; // undo each window's getState filter at shutdown
     this.notifierID = null;
   }
 
@@ -87,6 +88,7 @@ var CitegraphUI = class CitegraphUI {
         } catch (e) {}
       }
     }
+    for (const unwrap of this.unwrapTabState.splice(0)) unwrap();
     if (this.notifierID) Zotero.Notifier.unregisterObserver(this.notifierID);
     this.unregisterMenus();
     if (this.paneID && Zotero.ItemPaneManager?.unregisterSection) {
@@ -347,6 +349,20 @@ var CitegraphUI = class CitegraphUI {
     tabs.tabHooks.restoreState.citegraph = async () => ({ itemID: null });
     tabs.tabHooks.getTitle.citegraph = async (tab) =>
       String(tab?.data?.title || "Citation Graph");
+
+    // Graph tabs stay out of the saved session: Zotero restores tabs before
+    // this plugin starts, so the restoreState hook above is not there yet,
+    // and the default one makes restoreState throw and drop every tab saved
+    // after the graph (#26). The session is also saved while Zotero runs, so
+    // closing graph tabs at quit would not keep them out after a crash.
+    const getState = tabs.getState;
+    const withoutGraphs = function () {
+      return getState.call(this).filter((tab) => tab.type !== "citegraph");
+    };
+    tabs.getState = withoutGraphs;
+    this.unwrapTabState.push(() => {
+      if (tabs.getState === withoutGraphs) tabs.getState = getState;
+    });
   }
 
   async openFromContext(ctx) {
