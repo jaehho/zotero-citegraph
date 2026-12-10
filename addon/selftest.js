@@ -394,6 +394,32 @@ var CitegraphSelfTest = (function () {
             ui.onLibraryChange = handle;
             ok("an annotation keeps the cached graph", had && ui.adapterCache.has(key), `cached before: ${had}; events: ${seen.join("; ")}`);
             await note.eraseTx();
+
+            // Trashing and restoring the PDF each drop the graph, and the
+            // rebuilt one has the PDF back; index and refresh notices, as
+            // full-text indexing sends, keep it. Trash only sets a flag:
+            // this profile's files are hard links into the real library,
+            // so nothing here may erase one.
+            const parent = held.find((n) => n.itemID === pdf.parentItemID);
+            await ui.buildGraph({ kind: "collection", collection });
+            pdf.deleted = true;
+            await pdf.saveTx();
+            await sleep(100);
+            const droppedOnTrash = !ui.adapterCache.has(key);
+            const gone = (await ui.buildGraph({ kind: "collection", collection })).papers.find((n) => n.id === parent?.id);
+            pdf.deleted = false;
+            await pdf.saveTx();
+            await sleep(100);
+            const droppedOnRestore = !ui.adapterCache.has(key);
+            const back = (await ui.buildGraph({ kind: "collection", collection })).papers.find((n) => n.id === parent?.id);
+            ok(
+              "trashing and restoring a PDF drop the cached graph",
+              droppedOnTrash && droppedOnRestore && gone?.hasPdf === false && back?.hasPdf === true,
+              `trash ${droppedOnTrash}, restore ${droppedOnRestore}, hasPdf trashed ${gone?.hasPdf}, restored ${back?.hasPdf}`,
+            );
+            await Zotero.Notifier.trigger("index", "item", [pdf.id]);
+            await Zotero.Notifier.trigger("refresh", "item", [pdf.id]);
+            ok("index and refresh notices keep the cached graph", ui.adapterCache.has(key), `${pdf.key}`);
           } else {
             ok("an annotation keeps the cached graph", false, "no PDF in the collection");
           }
