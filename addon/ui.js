@@ -16,12 +16,49 @@ class CitegraphUI {
     this.scanner = new ScanWorker("resource://" + this.resRoot + "/scan-worker.js");
     this.pdfLinks = new PdfLinkCache();
     this.tabHooksInstalled = new WeakSet();
+    this.notifierID = null;
   }
 
   async startup() {
     for (const win of Zotero.getMainWindows()) this.attach(win);
     this.registerMenus();
     this.registerItemPane();
+    this.notifierID = Zotero.Notifier.registerObserver(
+      { notify: (event, type, ids, extraData) => this.onLibraryChange(event, type, ids, extraData) },
+      ["item", "collection-item", "collection"],
+      "citegraph",
+    );
+  }
+
+  /**
+   * Drop every cached graph when an item, a collection or what a collection
+   * holds changes, so the graph, the item pane and Export CSV read the
+   * library as it is now (#18). Events that change no data (Zotero's
+   * refresh, redraw, index and open) keep the cache, and so does reading
+   * and annotating: saving an annotation sends "add" for it and "modify"
+   * for its attachment with no field a graph reads (a last-read save
+   * too). An attachment trashed, restored or moved to another parent
+   * still drops it; Zotero names those in extraData[id].changed.
+   */
+  onLibraryChange(event, type, ids, extraData) {
+    if (!["add", "modify", "trash", "delete", "remove", "move"].includes(event)) return;
+    if (type === "item" && (event === "add" || event === "modify")) {
+      const items = ids.map((id) => Zotero.Items.get(id));
+      if (items.every((it) => it && it.isAnnotation())) return;
+      const graphReads = (id) => {
+        const changed = extraData?.[id]?.changed || {};
+        return "deleted" in changed || "parentKey" in changed;
+      };
+      if (
+        event === "modify" &&
+        items.every((it, i) => it && (it.isAnnotation() || (it.isAttachment() && !graphReads(ids[i]))))
+      ) {
+        return;
+      }
+    }
+    for (const key of new Set([...this.adapterCache.keys(), ...this.building.keys()])) {
+      this.invalidate(key);
+    }
   }
 
   ensureFTL(win) {
@@ -34,6 +71,7 @@ class CitegraphUI {
   }
 
   shutdown() {
+    if (this.notifierID) Zotero.Notifier.unregisterObserver(this.notifierID);
     this.unregisterMenus();
     if (this.paneID && Zotero.ItemPaneManager?.unregisterSection) {
       try {
