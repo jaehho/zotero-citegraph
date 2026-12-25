@@ -28,7 +28,7 @@ Papers sit near the papers they share references and citers with, not near what 
 Hover a node for title, authors, year, DOI, PDF badge, cited-here.
 Hover an edge for `A cites B` / `mutual citations`, provenance (`via`), confidence.
 
-The item pane **Citations** section shows References / Cited by for the selected item, counting papers in your library only.
+The item pane **Citations** section shows References / Cited by for the selected item, counting the papers of one collection that holds it, subcollections included. The section names that collection; a paper in no collection has no counts.
 
 Offline strategies (always): pdf-links, text-doi, extra-doi, title-match.
 OpenAlex only when you press **Fetch OpenAlex**.

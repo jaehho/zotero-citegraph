@@ -67,6 +67,19 @@ var CitegraphEdges = (function () {
       .trim();
   }
 
+  /**
+   * A title without the markup Zotero keeps in it. Sub- and superscripts
+   * close up, as in a PDF's text (CO<sub>2</sub> is CO2), and so do small
+   * caps that end inside a word (GABA</span>ergic). The others leave a space,
+   * since publishers' titles often have none around the tag.
+   */
+  function plainTitle(title) {
+    return String(title || "")
+      .replace(/<\/?su[bp]>/gi, "")
+      .replace(/<\/(?:sc|span)>(?=[a-z])/g, "")
+      .replace(/<\/?(?:i|b|sc|span)(?:\s[^<>]*)?>/gi, " ");
+  }
+
   function flattenPdfText(s) {
     return String(s || "")
       .replace(/-\r?\n\s*/g, "")
@@ -149,7 +162,7 @@ var CitegraphEdges = (function () {
    * @param {string[]} titles  matchTitles returns indices into this list
    */
   function titleIndex(titles) {
-    const norm = titles.map((t) => normTitle(t));
+    const norm = titles.map((t) => normTitle(plainTitle(t)));
     const byPrefix = new Map();
     norm.forEach((nt, i) => {
       if (nt.length < 30) return;
@@ -343,7 +356,7 @@ var CitegraphEdges = (function () {
       return text ? analyzeText(text, index) : null;
     }
 
-    for (const item of items) {
+    for (const [i, item] of items.entries()) {
       const citingYear = item.year || firstYear(item.date);
 
       // extra + child-note DOIs
@@ -407,8 +420,10 @@ var CitegraphEdges = (function () {
         const confBy = { heading: 0.8, numbered: 0.75, tail: 0.4 };
         const conf = confBy[text.quality] || 0.4;
         for (const k of text.titles) {
+          // A closing "How to cite this article" line names the paper itself,
+          // and so matches its preprint too when both have one title (#32).
+          if (index.norm[k] === index.norm[i]) continue;
           const t = items[k];
-          if (t.key === item.key) continue;
           if (!yearOk(citingYear, t.year || firstYear(t.date))) continue;
           raw.push(
             edge(item.key, t.key, "title-match", conf, {

@@ -139,7 +139,7 @@ var CitegraphSelfTest = (function () {
         let summary = "";
         await ui.renderEgo(body, item, null, (s) => (summary = s));
         ok("ego renders", true, summary);
-        const eg = await ui.graphForItem(item);
+        const eg = await ui.buildGraph(ui.egoScope(item));
         ok("ego graph", eg.nodes.length >= 1, `nodes ${eg.nodes.length}`);
         const heldIDs = new Set(eg.nodes.filter((n) => !n.ghost).map((n) => n.id));
         // A mutual edge is a citation each way.
@@ -187,6 +187,35 @@ var CitegraphSelfTest = (function () {
           !!btn1?.getAttribute("tooltiptext"),
           btn1?.getAttribute("tooltiptext") || "(none)",
         );
+      }
+
+      // -- item-pane ego names what it counts among (#29) ----------------------
+      const drawEgo = async (it) => {
+        const body = win1.document.createElement("div");
+        let summary = "";
+        await ui.renderEgo(body, it, null, (s) => (summary = s));
+        return { summary, text: body.textContent };
+      };
+      const filed = await drawEgo(item);
+      const itsCollection = ui.egoScope(item).collection.name;
+      ok("ego names its collection", filed.text.includes(itsCollection), filed.text.slice(0, 80));
+      const unfiled = new Zotero.Item("journalArticle");
+      unfiled.setField("title", "A paper in no collection, for the live test");
+      await unfiled.saveTx();
+      try {
+        const none = await drawEgo(unfiled);
+        ok(
+          "ego shows no zeros for a paper in no collection",
+          none.summary === "not in a collection" && !none.text.includes("Cited by"),
+          `${none.summary}: ${none.text}`,
+        );
+        unfiled.setCollections([collection.id]);
+        unfiled.deleted = true;
+        await unfiled.saveTx();
+        const trashed = await drawEgo(unfiled);
+        ok("ego shows no zeros for a paper in the trash", trashed.summary === "not counted", `${trashed.summary}: ${trashed.text}`);
+      } finally {
+        await unfiled.eraseTx();
       }
 
       // -- OpenAlex ----------------------------------------------------------
@@ -399,7 +428,7 @@ var CitegraphSelfTest = (function () {
           const cancelled = content.document.getElementById("status").textContent;
           ok("export CSV cancelled writes nothing", cancelled === "Export cancelled" && !(await IOUtils.exists(csvPath)), cancelled);
           picker.answers.push({ answer: "cancel" });
-          await ui.pickCsvPath(browser.ownerGlobal, 'a/b\\c:d*e?f"g<h>i|j.csv');
+          await ui.pickCsvPath(browser.ownerDocument.defaultView, 'a/b\\c:d*e?f"g<h>i|j.csv');
           const cleaned = picker.shown.at(-1)?.defaultString;
           ok("export CSV's default name has no characters a file name can't hold", cleaned === "a-b-c-d-e-f-g-h-i-j.csv", cleaned);
 
@@ -617,19 +646,21 @@ var CitegraphSelfTest = (function () {
     let addon = null;
     let graphTab = null;
     const tabs = Zotero.getMainWindows()[0].Zotero_Tabs;
+    // Reopen Closed Tab's last entry: the tab bar holds it in Zotero 10, the session in 11.
+    const lastClosed = () => (Zotero.Session.getLastClosed ? Zotero.Session.getLastClosed()?.tabs : tabs._history.at(-1));
     try {
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
       addon = await AddonManager.getAddonByID(ui.id);
       const collection = findByKey("28EET5UR") || findByName(/chiappe/i);
-      await ui.openGraph({ kind: "collection", collection, title: collection.name });
+      // Two, so that one entry each would show.
+      for (let i = 0; i < 2; i++) await ui.openGraph({ kind: "collection", collection, title: collection.name });
       graphTab = [...ui.browsers.keys()][0];
-      const history = tabs._history.length;
       await addon.disable();
-      const added = tabs._history.length - history;
+      const reopens = lastClosed()?.length;
       ok(
         "disabling closes the graph tabs, as one Reopen Closed Tab entry",
-        !!graphTab && !tabs._tabs.some((t) => t.id === graphTab) && added === 1,
-        `tab ${graphTab}, history entries added ${added}`,
+        !!graphTab && !tabs._tabs.some((t) => t.type === "citegraph") && reopens === 2,
+        `tab ${graphTab}, the last entry reopens ${reopens} tabs`,
       );
       await addon.enable();
       // enable() resolves before Zotero's listener has loaded the locales

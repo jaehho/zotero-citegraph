@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.12 — 2026-12-25
+
+- Citations from Fetch OpenAlex follow the library: correcting a paper's DOI drops the citations the wrong one brought, and a paper taken out of the collection no longer counts in "cited here" (#28).
+- When only some of Fetch OpenAlex's requests fail, the papers they asked for keep the citations and totals of the fetch before (#31). A DOI with a comma no longer makes its request fail, and a fetch gives up within seconds, instead of hours, once OpenAlex's daily limit is used up.
+- The item pane names the collection it counts in, and says that a paper is in no collection instead of showing 0 ← → 0 (#29).
+- A paper whose title is stored with italics, sub- or superscripts is found in the PDFs that cite it by title (#30).
+- A paper is no longer drawn as citing its own preprint because both have the same title (#32).
+- Export CSV works in Zotero 11, where it failed before asking where to save (#33).
+
 ## 0.1.11 — 2026-12-11
 
 - The graph, the item pane and Export CSV show an edit to the library at once, instead of up to five minutes later (#18). Reading and annotating a PDF don't make the graph rebuild.
