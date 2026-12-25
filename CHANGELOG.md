@@ -7,6 +7,7 @@
 - The item pane names the collection it counts in, and says that a paper is in no collection instead of showing 0 ← → 0 (#29).
 - A paper whose title is stored with italics, sub- or superscripts is found in the PDFs that cite it by title (#30).
 - A paper is no longer drawn as citing its own preprint because both have the same title (#32).
+- Export CSV works in Zotero 11, where it failed before asking where to save (#33).
 
 ## 0.1.11 — 2026-12-11
 

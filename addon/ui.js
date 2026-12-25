@@ -418,7 +418,7 @@ var CitegraphUI = class CitegraphUI {
   }
 
   paneFor(ctx) {
-    const win = ctx?.menuElem?.ownerGlobal || Zotero.getActiveZoteroPane?.()?.window;
+    const win = ctx?.menuElem?.ownerDocument.defaultView || Zotero.getActiveZoteroPane?.()?.window;
     return win?.ZoteroPane || Zotero.getActiveZoteroPane();
   }
 
@@ -648,7 +648,7 @@ var CitegraphUI = class CitegraphUI {
     if (action.type === "export-csv") {
       try {
         const graph = await this.buildGraph(scope);
-        const path = await this.pickCsvPath(browser.ownerGlobal, `${scope.title || "Citation Graph"}.csv`);
+        const path = await this.pickCsvPath(browser.ownerDocument.defaultView, `${scope.title || "Citation Graph"}.csv`);
         if (!path) {
           this.sendTo(browser, "exported", { exported: null });
           return;
