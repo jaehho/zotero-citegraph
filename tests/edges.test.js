@@ -272,3 +272,26 @@ test("buildGraph maps title and DOI hits in a text to the right items", async ()
   const got = g.edges.map((e) => `${e.from}>${e.to} ${e.via.join("+")}`).sort();
   assert.deepEqual(got, ["A>B title-match", "A>C text-doi"]);
 });
+
+test("buildGraph: a paper's own title after its references is no citation of its preprint", async () => {
+  const shared = "Whole-body motor control during turning in walking flies";
+  const items = [
+    { key: "Article", title: shared, year: 2018 },
+    { key: "Preprint", title: shared, year: 2017 },
+    { key: "Later", title: "A survey of connectome reconstruction methods", year: 2020 },
+  ];
+  const body = "Introduction. ".repeat(40);
+  const texts = {
+    Article:
+      `${body}\nReferences\n[1] Someone. An unrelated piece of work on something else, in a journal. 2015.\n` +
+      `[2] Another. Unrelated work again. 2016.\nHow to cite this article: Author, A. ${shared}. 2018.\n`,
+    Later: `${body}\nReferences\n[1] Author, A. ${shared}. 2018.\n[2] Someone. An unrelated piece of work, in a journal. 2015.\n`,
+  };
+  const g = await E.buildGraph({
+    listItems: async () => items,
+    getAttachments: async (key) => (texts[key] ? [{ key, contentType: "text/plain" }] : []),
+    getPdfLinkUris: async () => [],
+    getAttachmentText: async (attKey) => texts[attKey],
+  });
+  assert.deepEqual(g.edges.map((e) => `${e.from}>${e.to}`).sort(), ["Later>Article", "Later>Preprint"]);
+});

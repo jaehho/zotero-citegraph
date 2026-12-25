@@ -354,7 +354,7 @@ var CitegraphEdges = (function () {
       return text ? analyzeText(text, index) : null;
     }
 
-    for (const item of items) {
+    for (const [i, item] of items.entries()) {
       const citingYear = item.year || firstYear(item.date);
 
       // extra + child-note DOIs
@@ -418,8 +418,10 @@ var CitegraphEdges = (function () {
         const confBy = { heading: 0.8, numbered: 0.75, tail: 0.4 };
         const conf = confBy[text.quality] || 0.4;
         for (const k of text.titles) {
+          // A closing "How to cite this article" line names the paper itself,
+          // and so matches its preprint too when both have one title (#32).
+          if (index.norm[k] === index.norm[i]) continue;
           const t = items[k];
-          if (t.key === item.key) continue;
           if (!yearOk(citingYear, t.year || firstYear(t.date))) continue;
           raw.push(
             edge(item.key, t.key, "title-match", conf, {
