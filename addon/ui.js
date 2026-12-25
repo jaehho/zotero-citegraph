@@ -306,10 +306,13 @@ var CitegraphUI = class CitegraphUI {
     // Count and show held items only. Ghosts (cited DOIs not in the library)
     // have no chip, so counting them made "115" sit over a handful of chips.
     const held = new Map(graph.nodes.filter((n) => !n.ghost).map((n) => [n.id, n]));
-    const { refs: outgoing, citers: incoming } = CitegraphEdges.heldCitations(graph).get(item.key) || {
-      refs: [],
-      citers: [],
-    };
+    const counted = CitegraphEdges.heldCitations(graph).get(item.key);
+    if (!counted) {
+      setSectionSummary?.("not counted");
+      say("Not counted: a paper in the trash or without a title is left out.");
+      return;
+    }
+    const { refs: outgoing, citers: incoming } = counted;
     setSectionSummary?.(`${outgoing.length} ← → ${incoming.length}`);
 
     const row = (label, list) => {

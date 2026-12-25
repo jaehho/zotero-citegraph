@@ -209,6 +209,11 @@ var CitegraphSelfTest = (function () {
           none.summary === "not in a collection" && !none.text.includes("Cited by"),
           `${none.summary}: ${none.text}`,
         );
+        unfiled.setCollections([collection.id]);
+        unfiled.deleted = true;
+        await unfiled.saveTx();
+        const trashed = await drawEgo(unfiled);
+        ok("ego shows no zeros for a paper in the trash", trashed.summary === "not counted", `${trashed.summary}: ${trashed.text}`);
       } finally {
         await unfiled.eraseTx();
       }

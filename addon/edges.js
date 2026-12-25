@@ -69,12 +69,14 @@ var CitegraphEdges = (function () {
 
   /**
    * A title without the markup Zotero keeps in it. Sub- and superscripts
-   * close up, as in a PDF's text (CO<sub>2</sub> is CO2); the others leave a
-   * space, since publishers' titles often have none around the tag.
+   * close up, as in a PDF's text (CO<sub>2</sub> is CO2), and so do small
+   * caps that end inside a word (GABA</span>ergic). The others leave a space,
+   * since publishers' titles often have none around the tag.
    */
   function plainTitle(title) {
     return String(title || "")
       .replace(/<\/?su[bp]>/gi, "")
+      .replace(/<\/(?:sc|span)>(?=[a-z])/g, "")
       .replace(/<\/?(?:i|b|sc|span)(?:\s[^<>]*)?>/gi, " ");
   }
 
