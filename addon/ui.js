@@ -498,9 +498,10 @@ var CitegraphUI = class CitegraphUI {
     for (const n of graph.papers) {
       if (n.doi && Number.isInteger(oa?.citedBy?.[n.doi])) n.citedByOpenAlex = oa.citedBy[n.doi];
     }
-    if (!oa?.edges?.length) return;
-    CitegraphEdges.addEdges(graph, oa.edges);
-    graph.meta = { ...(graph.meta || {}), openalex: oa.edges.length };
+    const edges = oa?.edges ? CitegraphOpenAlex.currentEdges(oa, graph.papers) : [];
+    if (!edges.length) return;
+    CitegraphEdges.addEdges(graph, edges);
+    graph.meta = { ...(graph.meta || {}), openalex: edges.length };
   }
 
   async openGraph(scope) {
@@ -620,17 +621,20 @@ var CitegraphUI = class CitegraphUI {
           return null;
         };
         const dois = [...doiToKey.keys()];
-        const { edges, citedBy, requests, failed } = await CitegraphOpenAlex.fetchEdges(dois, oaToKey);
+        const fetched = await CitegraphOpenAlex.fetchEdges(dois, oaToKey);
+        const { requests, failed } = fetched;
         if (requests && failed === requests) {
           // Keep what an earlier fetch saved rather than an empty answer.
           this.sendTo(browser, "error", { error: `OpenAlex did not answer (${failed} requests failed)` });
           return;
         }
+        const saved = this.loadOpenAlexCache(this.scopeKey(scope));
+        const { edges, citedBy } = saved?.edges ? CitegraphOpenAlex.keepUnanswered(fetched, saved, graph.papers) : fetched;
         await this.saveOpenAlexCache(this.scopeKey(scope), edges, citedBy);
         // Rebuild offline + cache so via/stats stay consistent.
         this.invalidate(this.scopeKey(scope));
         const merged = await this.buildGraph(scope);
-        this.sendTo(browser, "data", { graph: merged, openalex: { added: edges.length, failed } });
+        this.sendTo(browser, "data", { graph: merged, openalex: { added: fetched.edges.length, failed } });
       } catch (err) {
         this.sendTo(browser, "error", { error: String(err && err.message) });
       }
