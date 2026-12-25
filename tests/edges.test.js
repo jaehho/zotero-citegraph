@@ -236,6 +236,21 @@ test("matchTitles finds titles at word starts and skips short ones", () => {
   assert.deepEqual(E.matchTitles("subdeep learning for neural circuit reconstruction", index), []);
 });
 
+test("matchTitles finds a title stored with Zotero's markup", () => {
+  const index = E.titleIndex([
+    "A map of the <i>Drosophila</i> brain at synaptic resolution", // 0
+    "Fixation of CO<sub>2</sub> and Ca<sup>2+</sup> in cyanobacteria", // 1
+    'Mapping the<i>Drosophila</i>brain with <span style="font-variant:small-caps;">scape</span> microscopy', // 2
+    "Neurons with a <b>response < threshold</b> in the visual cortex", // 3
+  ]);
+  const text =
+    "[1] A map of the Drosophila brain at synaptic resolution. Nature.\n" +
+    "[2] Fixation of CO2 and Ca2+ in cyanobacteria. Cell.\n" +
+    "[3] Mapping the Drosophila brain with SCAPE microscopy. Neuron.\n" +
+    "[4] Neurons with a response < threshold in the visual cortex. PNAS.\n";
+  assert.deepEqual(E.matchTitles(text, index), [0, 1, 2, 3]);
+});
+
 test("buildGraph maps title and DOI hits in a text to the right items", async () => {
   const items = [
     { key: "A", title: "A survey of connectome reconstruction methods", year: 2024, doi: "10.1000/a1" },

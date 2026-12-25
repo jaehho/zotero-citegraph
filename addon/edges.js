@@ -67,6 +67,17 @@ var CitegraphEdges = (function () {
       .trim();
   }
 
+  /**
+   * A title without the markup Zotero keeps in it. Sub- and superscripts
+   * close up, as in a PDF's text (CO<sub>2</sub> is CO2); the others leave a
+   * space, since publishers' titles often have none around the tag.
+   */
+  function plainTitle(title) {
+    return String(title || "")
+      .replace(/<\/?su[bp]>/gi, "")
+      .replace(/<\/?(?:i|b|sc|span)(?:\s[^<>]*)?>/gi, " ");
+  }
+
   function flattenPdfText(s) {
     return String(s || "")
       .replace(/-\r?\n\s*/g, "")
@@ -149,7 +160,7 @@ var CitegraphEdges = (function () {
    * @param {string[]} titles  matchTitles returns indices into this list
    */
   function titleIndex(titles) {
-    const norm = titles.map((t) => normTitle(t));
+    const norm = titles.map((t) => normTitle(plainTitle(t)));
     const byPrefix = new Map();
     norm.forEach((nt, i) => {
       if (nt.length < 30) return;
