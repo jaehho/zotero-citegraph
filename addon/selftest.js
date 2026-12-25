@@ -655,7 +655,34 @@ var CitegraphSelfTest = (function () {
       // Two, so that one entry each would show.
       for (let i = 0; i < 2; i++) await ui.openGraph({ kind: "collection", collection, title: collection.name });
       graphTab = [...ui.browsers.keys()][0];
+      // Zotero 11 has several main windows and lets the library tab close (#34).
+      const manyWindows = !!Zotero.Session.getLastClosed;
+      if (manyWindows) {
+        const second = Zotero.openMainWindow();
+        for (let i = 0; i < 100 && !second.ZoteroPane?.libraryView; i++) await sleep(100);
+        await sleep(500);
+        await ui.openGraph({ kind: "collection", collection, title: collection.name });
+        const graphs = (win) => win.Zotero_Tabs._tabs.filter((t) => t.type === "citegraph");
+        const win = Zotero.getMainWindows().find((w) => w !== second);
+        const first = graphs(win).length;
+        ok("a graph opens in the window in use", graphs(second).length === 1 && first === 2, `${graphs(second).length} in the second window, ${first} in the first`);
+        for (const t of graphs(second)) second.Zotero_Tabs.close(t.id);
+        // The fault puts the third one here; the check below expects two.
+        for (const t of graphs(win).slice(2)) tabs.close(t.id);
+        second.close();
+        await sleep(500);
+        for (const t of tabs._tabs.filter((t) => t.type !== "citegraph")) {
+          tabs.setPinned(t.id, false);
+          tabs.close(t.id);
+        }
+      }
       await addon.disable();
+      if (manyWindows) {
+        await sleep(500);
+        const open = Zotero.getMainWindows();
+        const left = open[0]?.Zotero_Tabs._tabs.map((t) => t.type) || [];
+        ok("disabling leaves a window that held only graphs open, on the library", open.length === 1 && left.length === 1 && left[0].startsWith("library"), `${open.length} windows, tabs ${left.join(", ")}`);
+      }
       const reopens = lastClosed()?.length;
       ok(
         "disabling closes the graph tabs, as one Reopen Closed Tab entry",

@@ -84,6 +84,9 @@ var CitegraphUI = class CitegraphUI {
       const here = [...this.browsers.keys()].filter((id) => tabs._tabs.some((t) => t.id === id));
       if (here.length) {
         try {
+          // Zotero 11 closes a window with its last tab, and quits with the
+          // last window; Zotero 10 always has its library tab.
+          if (here.length === tabs._tabs.length) win.ZoteroPane.newLibraryTab();
           tabs.close(here);
         } catch (e) {}
       }
@@ -523,7 +526,7 @@ var CitegraphUI = class CitegraphUI {
   }
 
   async _openGraph(scope) {
-    const win = Zotero.getMainWindows()[0];
+    const win = Zotero.getMainWindow();
     this.installTabHooks(win);
     this.ensureFTL(win);
 

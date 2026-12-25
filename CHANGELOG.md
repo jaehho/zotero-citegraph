@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- In Zotero 11, a graph opens in the window you asked for it in, and turning the plugin off, or an update, no longer closes a window whose only tab is a graph (#34).
+
 ## 0.1.12 — 2026-12-25
 
 - Citations from Fetch OpenAlex follow the library: correcting a paper's DOI drops the citations the wrong one brought, and a paper taken out of the collection no longer counts in "cited here" (#28).
