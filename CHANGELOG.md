@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- In Zotero 11, a graph opens in the window you asked for it in, and turning the plugin off, or an update, no longer closes a window whose only tab is a graph (#34).
+- In Zotero 11, a graph opens in the window you asked for it in, and turning the plugin off, or an update, no longer closes a window whose only tab is a graph (#34). For updates this works from the next one on, since Zotero runs the outgoing version's shutdown.
 
 ## 0.1.12 — 2026-12-25
 
