@@ -288,7 +288,20 @@ var CitegraphUI = class CitegraphUI {
       return;
     }
     setEnabled?.(true);
-    const graph = await this.graphForItem(item);
+    const doc = body.ownerDocument;
+    const say = (text) => {
+      const line = doc.createElement("div");
+      line.textContent = text;
+      line.style.cssText = "opacity:.7;font-size:11px;margin:4px 0";
+      body.appendChild(line);
+    };
+    const scope = this.egoScope(item);
+    if (!scope) {
+      setSectionSummary?.("not in a collection");
+      say("Not in a collection. Citations are counted among the papers of one.");
+      return;
+    }
+    const graph = await this.buildGraph(scope);
     if (seq !== body._citegraphSeq) return; // a newer render owns this body
     // Count and show held items only. Ghosts (cited DOIs not in the library)
     // have no chip, so counting them made "115" sit over a handful of chips.
@@ -299,7 +312,6 @@ var CitegraphUI = class CitegraphUI {
     };
     setSectionSummary?.(`${outgoing.length} ← → ${incoming.length}`);
 
-    const doc = body.ownerDocument;
     const row = (label, list) => {
       const wrap = doc.createElement("div");
       wrap.style.cssText = "margin:4px 0";
@@ -338,6 +350,7 @@ var CitegraphUI = class CitegraphUI {
     // Index-standard terminology (Scopus / Semantic Scholar tabs, OpenAlex
     // "Referenced works" / "Cited by"): outgoing = References, incoming =
     // Cited by.
+    say(`Among the papers in “${scope.collection.name}”`);
     body.appendChild(row("References", outgoing));
     body.appendChild(row("Cited by", incoming));
   }
@@ -432,17 +445,10 @@ var CitegraphUI = class CitegraphUI {
       : "s:" + scope.items.map((i) => i.key).sort().join(",");
   }
 
-  async graphForItem(item) {
-    // Ego uses the item's collections if any, else just that item.
-    const cids = item.getCollections?.() || [];
-    let scope;
-    if (cids.length) {
-      const collection = Zotero.Collections.get(cids[0]);
-      scope = { kind: "collection", collection };
-    } else {
-      scope = { kind: "selection", items: [item] };
-    }
-    return this.buildGraph(scope);
+  /** What the item pane counts within: a collection holding the item, or null if none does. */
+  egoScope(item) {
+    const [id] = item.getCollections();
+    return id ? { kind: "collection", collection: Zotero.Collections.get(id) } : null;
   }
 
   /** Drop a scope's graph and any build in flight, so the next call rebuilds. */

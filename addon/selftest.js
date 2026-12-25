@@ -139,7 +139,7 @@ var CitegraphSelfTest = (function () {
         let summary = "";
         await ui.renderEgo(body, item, null, (s) => (summary = s));
         ok("ego renders", true, summary);
-        const eg = await ui.graphForItem(item);
+        const eg = await ui.buildGraph(ui.egoScope(item));
         ok("ego graph", eg.nodes.length >= 1, `nodes ${eg.nodes.length}`);
         const heldIDs = new Set(eg.nodes.filter((n) => !n.ghost).map((n) => n.id));
         // A mutual edge is a citation each way.
@@ -187,6 +187,30 @@ var CitegraphSelfTest = (function () {
           !!btn1?.getAttribute("tooltiptext"),
           btn1?.getAttribute("tooltiptext") || "(none)",
         );
+      }
+
+      // -- item-pane ego names what it counts among (#29) ----------------------
+      const drawEgo = async (it) => {
+        const body = win1.document.createElement("div");
+        let summary = "";
+        await ui.renderEgo(body, it, null, (s) => (summary = s));
+        return { summary, text: body.textContent };
+      };
+      const filed = await drawEgo(item);
+      const itsCollection = ui.egoScope(item).collection.name;
+      ok("ego names its collection", filed.text.includes(itsCollection), filed.text.slice(0, 80));
+      const unfiled = new Zotero.Item("journalArticle");
+      unfiled.setField("title", "A paper in no collection, for the live test");
+      await unfiled.saveTx();
+      try {
+        const none = await drawEgo(unfiled);
+        ok(
+          "ego shows no zeros for a paper in no collection",
+          none.summary === "not in a collection" && !none.text.includes("Cited by"),
+          `${none.summary}: ${none.text}`,
+        );
+      } finally {
+        await unfiled.eraseTx();
       }
 
       // -- OpenAlex ----------------------------------------------------------
