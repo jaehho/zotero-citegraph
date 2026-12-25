@@ -1,9 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- In Zotero 11, a graph opens in the window you asked for it in, and turning the plugin off, or an update, no longer closes a window whose only tab is a graph (#34). For updates this works from the next one on, since Zotero runs the outgoing version's shutdown.
-
 ## 0.1.12 — 2026-12-25
 
 - Citations from Fetch OpenAlex follow the library: correcting a paper's DOI drops the citations the wrong one brought, and a paper taken out of the collection no longer counts in "cited here" (#28).
@@ -12,6 +8,7 @@
 - A paper whose title is stored with italics, sub- or superscripts is found in the PDFs that cite it by title (#30).
 - A paper is no longer drawn as citing its own preprint because both have the same title (#32).
 - Export CSV works in Zotero 11, where it failed before asking where to save (#33).
+- In Zotero 11, a graph opens in the window you asked for it in, and turning the plugin off, or an update, no longer closes a window whose only tab is a graph (#34). For updates this works from the next one on, since Zotero runs the outgoing version's shutdown.
 
 ## 0.1.11 — 2026-12-11
 
